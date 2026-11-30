@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.dacs_3_composer.core.model.Dish
+import com.example.dacs_3_composer.core.ui.FoodHubAiRobotLogo
 import com.example.dacs_3_composer.data.repository.*
 import java.text.NumberFormat
 import java.util.Locale
@@ -88,18 +90,34 @@ fun MealAdvisorScreen(
     Scaffold(
         containerColor = Paper,
         contentColor = Ink,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Quay lại") } },
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.size(38.dp).background(Blue, CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Forum, null, tint = Color.White, modifier = Modifier.size(21.dp))
+                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier
+                                    .size(38.dp)
+                                    .background(Blue, RoundedCornerShape(topStart = 19.dp, topEnd = 19.dp, bottomStart = 19.dp, bottomEnd = 6.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                FoodHubAiRobotLogo(modifier = Modifier.size(26.dp))
+                            }
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(10.dp)
+                                    .background(Color.White, CircleShape)
+                                    .padding(1.5.dp)
+                                    .background(Color(0xFF2ECC71), CircleShape)
+                            )
                         }
                         Column {
                             Text("FoodHub AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
-                                text = if (staff) "Hỗ trợ vận hành" else "Tư vấn & đặt món qua trò chuyện",
+                                text = if (staff) "Trợ lý hỗ trợ vận hành" else "Tư vấn món, đặt đơn & hỗ trợ 24/7",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Secondary
                             )
@@ -113,9 +131,53 @@ fun MealAdvisorScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White, titleContentColor = Ink, navigationIconContentColor = Ink)
             )
+        },
+        bottomBar = {
+            Surface(
+                color = Color.White,
+                shadowElevation = 6.dp,
+                tonalElevation = 2.dp
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    budget.toLongOrNull()?.let { amount ->
+                        TextButton(
+                            onClick = { showBudget = true },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("Tối đa ${money(amount)} · ${if (delivery) "gồm phí giao" else "tiền món"}")
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = message, onValueChange = viewModel::setMessage,
+                            placeholder = { Text(if (staff) "Nhắn cho FoodHub AI…" else "Nhắn tìm món hoặc đặt đơn (vd: Đặt 2 ly trà sữa)…", color = Secondary) },
+                            modifier = Modifier.weight(1f).testTag("meal_chat_input"), maxLines = 3,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Ink, unfocusedTextColor = Ink,
+                                unfocusedContainerColor = Paper, focusedContainerColor = Paper,
+                                unfocusedBorderColor = Color.Transparent, focusedBorderColor = Blue
+                            )
+                        )
+                        FilledIconButton(
+                            onClick = { viewModel.send() }, enabled = message.isNotBlank() && !busy,
+                            modifier = Modifier.size(48.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Blue, contentColor = Color.White)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Send, "Gửi tin nhắn")
+                        }
+                    }
+                }
+            }
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("meal_advisor_content"),
                 state = list,
@@ -132,7 +194,7 @@ fun MealAdvisorScreen(
                             val starterPrompts = if (staff) {
                                 listOf("Trợ giúp", "Báo cáo", "Báo sự cố")
                             } else {
-                                listOf("Đặt giúp mình 1 phần cơm tấm", "Đặt lại y hệt đơn hôm qua", "Xem thực đơn", "Gợi ý một khẩu phần ăn trưa")
+                                listOf("Đặt giúp mình 1 phần cơm tấm", "Xem thực đơn", "Đơn vừa đặt", "Gợi ý một khẩu phần ăn trưa", "Có mã giảm giá nào không")
                             }
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (!staff) {
@@ -252,28 +314,6 @@ fun MealAdvisorScreen(
                                 }
                             }
                         }
-                    }
-                }
-            }
-            Column(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                budget.toLongOrNull()?.let { amount ->
-                    TextButton(onClick = { showBudget = true }) {
-                        Text("Tối đa ${money(amount)} · ${if (delivery) "gồm phí giao" else "tiền món"}")
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = message, onValueChange = viewModel::setMessage,
-                        placeholder = { Text(if (staff) "Nhắn cho FoodHub AI…" else "Nhắn tìm món hoặc đặt đơn (vd: Đặt 2 ly trà sữa)…", color = Secondary) },
-                        modifier = Modifier.weight(1f).testTag("meal_chat_input"), maxLines = 3,
-                        shape = RoundedCornerShape(18.dp),
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink, unfocusedTextColor = Ink,
-                            unfocusedContainerColor = Paper, focusedContainerColor = Paper,
-                            unfocusedBorderColor = Color.Transparent, focusedBorderColor = Blue)
-                    )
-                    FilledIconButton(onClick = { viewModel.send() }, enabled = message.isNotBlank() && !busy,
-                        modifier = Modifier.size(48.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Blue, contentColor = Color.White)) {
-                        Icon(Icons.AutoMirrored.Filled.Send, "Gửi tin nhắn")
                     }
                 }
             }
@@ -703,6 +743,12 @@ private fun CheckoutSummaryCard(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PriceLine("Tạm tính tiền món", money(quote.subtotal))
                 PriceLine("Phí vận chuyển", money(quote.deliveryFee))
+                if (quote.serviceFee > 0) {
+                    PriceLine("Phí dịch vụ nền tảng", money(quote.serviceFee))
+                }
+                if (quote.tax > 0) {
+                    PriceLine("Thuế GTGT", money(quote.tax))
+                }
                 if (quote.discount > 0) {
                     PriceLine(
                         label = "Ưu đãi voucher" + (quote.appliedVoucher?.code?.let { " ($it)" } ?: ""),
