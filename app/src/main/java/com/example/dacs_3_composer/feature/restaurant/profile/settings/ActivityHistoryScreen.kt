@@ -14,7 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +38,11 @@ fun ActivityHistoryScreen(
 ) {
     val logs = viewModel.activityLogs
     val isLoading = viewModel.isLoading
+    var selectedType by remember { mutableStateOf("all") }
+    var filterMenuOpen by remember { mutableStateOf(false) }
+    val filteredLogs = remember(logs, selectedType) {
+        if (selectedType == "all") logs else logs.filter { it.type.equals(selectedType, ignoreCase = true) }
+    }
 
     Scaffold(
         topBar = {
@@ -60,8 +65,18 @@ fun ActivityHistoryScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { /* Filter logic */ }) {
-                        Icon(Icons.Default.FilterList, contentDescription = "Filter", tint = Color(0xFF1A73E8))
+                    Box {
+                        IconButton(onClick = { filterMenuOpen = true }) {
+                            Icon(Icons.Default.FilterList, contentDescription = "Lọc loại hoạt động", tint = Color(0xFF1A73E8))
+                        }
+                        DropdownMenu(expanded = filterMenuOpen, onDismissRequest = { filterMenuOpen = false }) {
+                            listOf("all" to "Tất cả", "order" to "Đơn hàng", "menu" to "Thực đơn", "store_status" to "Trạng thái quán").forEach { (key, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label, fontWeight = if (selectedType == key) FontWeight.Bold else FontWeight.Normal) },
+                                    onClick = { selectedType = key; filterMenuOpen = false }
+                                )
+                            }
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -84,7 +99,7 @@ fun ActivityHistoryScreen(
                     .padding(horizontal = 16.dp),
                 contentPadding = PaddingValues(top = 24.dp, bottom = 100.dp)
             ) {
-                val groupedLogs = logs.groupBy { it.date }
+                val groupedLogs = filteredLogs.groupBy { it.date }
 
                 groupedLogs.forEach { (date, dailyLogs) ->
                     item {
@@ -114,7 +129,7 @@ fun ActivityHistoryScreen(
                     item { Spacer(modifier = Modifier.height(32.dp)) }
                 }
                 
-                if (logs.isEmpty() && !isLoading) {
+                if (filteredLogs.isEmpty() && !isLoading) {
                     item {
                         Box(Modifier.fillMaxWidth().padding(top = 100.dp), contentAlignment = Alignment.Center) {
                             Text("Chưa có lịch sử hoạt động", color = Color.Gray)

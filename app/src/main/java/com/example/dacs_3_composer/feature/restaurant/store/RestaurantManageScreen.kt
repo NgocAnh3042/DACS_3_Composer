@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.dacs_3_composer.core.model.DishItem
+import com.example.dacs_3_composer.core.model.ReviewDto
+import com.example.dacs_3_composer.data.remote.FoodHubClient
 import com.example.dacs_3_composer.feature.shared.location.AddressLocationPicker
 import com.example.dacs_3_composer.feature.shared.location.AddressPlace
 import com.example.dacs_3_composer.feature.restaurant.store.components.DishRowManageItem
@@ -59,9 +61,14 @@ fun RestaurantManageScreen(
             )
         }
     }
-    // Tự động tải dữ liệu thật từ Firebase về khi vừa mở màn hình
+    var storeReviews by remember(restaurantId) { mutableStateOf<List<ReviewDto>>(emptyList()) }
+    // Tự động tải dữ liệu thật từ API về khi vừa mở màn hình
     LaunchedEffect(restaurantId) {
         viewModel.fetchStoreData(restaurantId)
+        runCatching {
+            val query = if (restaurantId.isNotBlank()) mapOf("restaurantId" to restaurantId) else mapOf("scope" to "restaurant")
+            storeReviews = FoodHubClient.list("reviews", query)
+        }
     }
 
     val restaurant = viewModel.restaurantDetail.value
@@ -198,6 +205,78 @@ fun RestaurantManageScreen(
                         onItemClick = { onEditDishClick(dish) }
                     )
                 }
+
+                // Phần 5: Đánh giá riêng của khách hàng dành cho nhà hàng & món ăn (tách biệt với đánh giá tài xế)
+                item {
+                    Text(
+                        text = "Đánh giá của khách cho nhà hàng (${storeReviews.size})",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1A1A1A),
+                        modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 10.dp)
+                    )
+                }
+                if (storeReviews.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                text = "Chưa có đánh giá nào từ khách hàng cho nhà hàng.",
+                                fontSize = 13.sp,
+                                color = Color.Gray,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(storeReviews.take(15), key = { "store-rev-${it.reviewType}-${it.id}" }) { rev ->
+                        val stars = (if (rev.reviewType == "DISH") rev.rating else rev.storeRating).coerceIn(1, 5)
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(rev.customerName.ifBlank { "Khách hàng" }, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text(
+                                        text = "★".repeat(stars) + "☆".repeat(5 - stars),
+                                        color = Color(0xFFFFB300),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                                if (!rev.dishName.isNullOrBlank()) {
+                                    Surface(color = Color(0xFFEFF5FF), shape = RoundedCornerShape(6.dp)) {
+                                        Text(
+                                            text = "Món: ${rev.dishName}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF2159BC),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                if (rev.comment.isNotBlank()) {
+                                    Text(rev.comment, fontSize = 13.sp, color = Color(0xFF374151))
+                                } else {
+                                    Text("Khách hàng đã chấm $stars sao cho quán.", fontSize = 12.sp, color = Color.Gray)
+                                }
+                            }
+                        }
+                    }
+                }
+                item { Spacer(modifier = Modifier.height(24.dp)) }
             }
         }
 

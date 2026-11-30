@@ -30,6 +30,11 @@ class RestaurantProfileViewModel : ViewModel() {
     var coverUrl by mutableStateOf("")
         private set
 
+    var storeRatingAvg by mutableStateOf(0.0)
+        private set
+    var storeRatingCount by mutableStateOf(0)
+        private set
+
     var isLoading by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -46,7 +51,11 @@ class RestaurantProfileViewModel : ViewModel() {
         if (currentUserId.isBlank()) return
 
         viewModelScope.launch { runCatching { FoodHubClient.get<User>("users", "me") }.onSuccess { name=it.name;email=it.email;avatarUrl=it.avatarUrl }
-            runCatching { RestaurantStoreRepository.ensureStore() }.onSuccess { coverUrl=it.coverImage }.onFailure { error="Không tải được cửa hàng: ${it.message}" } }
+            runCatching { RestaurantStoreRepository.ensureStore() }.onSuccess {
+                coverUrl = it.coverImage
+                storeRatingAvg = it.rating
+                storeRatingCount = it.ratingCount
+            }.onFailure { error="Không tải được cửa hàng: ${it.message}" } }
     }
 
     // Hàm upload Avatar (Giữ nguyên)

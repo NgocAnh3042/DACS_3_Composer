@@ -1,23 +1,20 @@
 package com.example.dacs_3_composer.feature.restaurant
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
+import android.widget.Toast
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -25,18 +22,30 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.dacs_3_composer.data.firebase.FirebasePushService
 import com.example.dacs_3_composer.data.repository.ChatRepository
+import com.example.dacs_3_composer.feature.chat.ChatDetailScreen
+import com.example.dacs_3_composer.feature.chat.MessageCenterScreen
+import com.example.dacs_3_composer.feature.customer.ai.MealAdvisorScreen
+import com.example.dacs_3_composer.feature.restaurant.common.RestColors
+import com.example.dacs_3_composer.feature.restaurant.common.RestaurantOrderGroup
+import com.example.dacs_3_composer.feature.restaurant.common.RestaurantWorkspaceViewModel
+import com.example.dacs_3_composer.feature.restaurant.common.classifyRestaurantOrderGroup
+import com.example.dacs_3_composer.feature.restaurant.common.computeRestaurantOrderCounts
+import com.example.dacs_3_composer.feature.restaurant.finance.RestaurantFinanceScreen
 import com.example.dacs_3_composer.feature.restaurant.home.RestaurantHomeScreen
-import com.example.dacs_3_composer.feature.restaurant.home.RestaurantHomeViewModel
-import com.example.dacs_3_composer.feature.restaurant.home.RestaurantRevenueDetailScreen
+import com.example.dacs_3_composer.feature.restaurant.manage.RestaurantManageHubScreen
+import com.example.dacs_3_composer.feature.restaurant.manage.StoreReviewsScreen
+import com.example.dacs_3_composer.feature.restaurant.manage.StoreScheduleScreen
+import com.example.dacs_3_composer.feature.restaurant.manage.StoreStaffScreen
 import com.example.dacs_3_composer.feature.restaurant.menu.RestaurantMenuScreen
 import com.example.dacs_3_composer.feature.restaurant.order.RestaurantOrderScreen
-import com.example.dacs_3_composer.feature.restaurant.profile.RestauranProfileScreen
-import com.example.dacs_3_composer.feature.restaurant.profile.settings.*
-import com.example.dacs_3_composer.feature.restaurant.store.RestaurantManageScreen
-import com.example.dacs_3_composer.feature.chat.MessageCenterScreen
-import com.example.dacs_3_composer.feature.chat.ChatDetailScreen
-import com.google.firebase.auth.FirebaseAuth
+import com.example.dacs_3_composer.feature.restaurant.profile.settings.ActivityHistoryScreen
+import com.example.dacs_3_composer.feature.restaurant.profile.settings.HelpSupportScreen
+import com.example.dacs_3_composer.feature.restaurant.profile.settings.NotificationSettingsScreen
+import com.example.dacs_3_composer.feature.restaurant.profile.settings.RestaurantInfoScreen
+import com.example.dacs_3_composer.feature.restaurant.profile.settings.SecurityScreen
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
 @Composable
@@ -45,87 +54,121 @@ fun MainRouteContainerRestaurant(
     modifier: Modifier = Modifier
 ) {
     val navController = rememberNavController()
-    val auth = FirebaseAuth.getInstance()
-    val currentUserId = auth.currentUser?.uid ?: ""
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val coroutineScope = rememberCoroutineScope()
     val chatRepository = remember { ChatRepository() }
 
-    val navigationItems = listOf(
-        NavigationRestaurant.Dashboard,
-        NavigationRestaurant.Orders,
-        NavigationRestaurant.Store,
-        NavigationRestaurant.Menu,
-        NavigationRestaurant.Account
-    )
+    val workspaceViewModel: RestaurantWorkspaceViewModel = viewModel()
+    val workspaceState by workspaceViewModel.uiState.collectAsState()
+    val deepLinkOrder by FirebasePushService.pendingOrderDeepLink.collectAsState()
+
+    val orderCounts = remember(workspaceState.orders) { computeRestaurantOrderCounts(workspaceState.orders) }
+
+    // Một vòng đồng bộ duy nhất theo vòng đời (dừng khi app xuống nền)
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            workspaceViewModel.startActiveSync()
+            try {
+                awaitCancellation()
+            } finally {
+                workspaceViewModel.stopActiveSync()
+            }
+        }
+    }
+
+    LaunchedEffect(workspaceState.actionMessage) {
+        workspaceState.actionMessage?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            workspaceViewModel.clearActionMessage()
+        }
+    }
+
+    val navigationItems = remember {
+        listOf(
+            NavigationRestaurant.Dashboard,
+            NavigationRestaurant.Orders,
+            NavigationRestaurant.Menu,
+            NavigationRestaurant.Finance,
+            NavigationRestaurant.Manage
+        )
+    }
+
+    fun navigateToTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.startDestinationId) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    // Chạm thông báo đơn hàng -> mở thẳng đúng đơn trong tab Đơn hàng
+    LaunchedEffect(deepLinkOrder, workspaceState.orders) {
+        val target = deepLinkOrder ?: return@LaunchedEffect
+        val matched = workspaceState.orders.firstOrNull { it.id == target.orderId }
+        val group = matched?.let { classifyRestaurantOrderGroup(it) } ?: RestaurantOrderGroup.NEW
+        workspaceViewModel.requestOpenOrders(group = group, highlightOrderId = target.orderId)
+        navigateToTab(NavigationRestaurant.Orders.route)
+        FirebasePushService.consumeOrderDeepLink(target.orderId)
+    }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val showBottomBar = currentRoute !in listOf("message_center", "chat_detail/{conversationId}", "restaurant_revenue_detail")
-    val dashboardViewModel: RestaurantHomeViewModel = viewModel()
+    val topLevelRoutes = remember { navigationItems.mapTo(mutableSetOf()) { it.route } }
+    val showBottomBar = currentRoute in topLevelRoutes
 
     Scaffold(
-        floatingActionButton = {
-            if (currentRoute == NavigationRestaurant.Dashboard.route) {
-                FloatingActionButton(
-                    onClick = { navController.navigate("foodhub_support") },
-                    shape = CircleShape,
-                    containerColor = Color(0xFF2159BC),
-                    contentColor = Color.White,
-                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
-                    modifier = Modifier.size(54.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.SmartToy,
-                            contentDescription = "Trợ lý FoodHub AI",
-                            modifier = Modifier.size(27.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .size(9.dp)
-                                .background(Color(0xFF2ECC71), CircleShape)
-                                .border(1.5.dp, Color(0xFF2159BC), CircleShape)
-                        )
-                    }
-                }
-            }
-        },
+        modifier = modifier,
         contentWindowInsets = WindowInsets(0.dp),
         bottomBar = {
-            if (showBottomBar && currentRoute != "foodhub_support") {
+            if (showBottomBar) {
                 NavigationBar(
-                    modifier = Modifier.clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
-                    containerColor = Color.White,
-                    tonalElevation = 8.dp
+                    containerColor = RestColors.Surface,
+                    tonalElevation = 2.dp
                 ) {
                     navigationItems.forEach { item ->
-                        val isSettingsRoute = currentRoute in listOf(
-                            "restaurant_info_settings", "notification_settings", 
-                            "activity_history", "security_settings", "help_support"
-                        )
-                        val isSelected = currentRoute == item.route || (item == NavigationRestaurant.Account && isSettingsRoute)
-
+                        val isSelected = currentRoute == item.route
                         NavigationBarItem(
                             selected = isSelected,
                             onClick = {
                                 if (currentRoute != item.route) {
-                                    navController.navigate(item.route) {
-                                        popUpTo(navController.graph.startDestinationId) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
+                                    navigateToTab(item.route)
                                 }
                             },
-                            icon = { Icon(imageVector = item.icon, contentDescription = item.title, modifier = Modifier.size(24.dp)) },
-                            label = { Text(text = item.title, style = MaterialTheme.typography.labelSmall) },
+                            icon = {
+                                if (item == NavigationRestaurant.Orders && orderCounts.newCount > 0) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge(containerColor = RestColors.Red, contentColor = Color.White) {
+                                                Text(
+                                                    text = if (orderCounts.newCount > 99) "99+" else orderCounts.newCount.toString(),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    ) {
+                                        Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(22.dp))
+                                    }
+                                } else {
+                                    Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(22.dp))
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = item.title,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Color.White,
-                                selectedTextColor = Color(0xFF2159BC),
-                                indicatorColor = Color(0xFF2159BC),
-                                unselectedIconColor = Color(0xFFC4C7C5),
-                                unselectedTextColor = Color(0xFF727785)
+                                selectedTextColor = RestColors.Blue,
+                                indicatorColor = RestColors.Blue,
+                                unselectedIconColor = RestColors.Muted,
+                                unselectedTextColor = RestColors.Muted
                             )
                         )
                     }
@@ -138,21 +181,143 @@ fun MainRouteContainerRestaurant(
             startDestination = NavigationRestaurant.Dashboard.route,
             modifier = Modifier.padding(paddingValues)
         ) {
-            composable("foodhub_support") {
-                com.example.dacs_3_composer.feature.customer.ai.MealAdvisorScreen(
-                    onBack = { navController.popBackStack() }, onOpenDish = {}, staff = true)
-            }
+            // 1. TỔNG QUAN
             composable(NavigationRestaurant.Dashboard.route) {
                 RestaurantHomeScreen(
-                    onMessageClick = { navController.navigate("message_center") },
-                    onRevenueDetailClick = { navController.navigate("restaurant_revenue_detail") },
-                    homeViewModel = dashboardViewModel
+                    workspaceViewModel = workspaceViewModel,
+                    onOpenOrders = { group, orderId ->
+                        workspaceViewModel.requestOpenOrders(group = group, highlightOrderId = orderId)
+                        navigateToTab(NavigationRestaurant.Orders.route)
+                    },
+                    onOpenMenu = { navigateToTab(NavigationRestaurant.Menu.route) },
+                    onOpenFinance = { navigateToTab(NavigationRestaurant.Finance.route) },
+                    onOpenMessages = { navController.navigate("message_center") { launchSingleTop = true } },
+                    onOpenHelpAssistant = { navController.navigate("foodhub_support") { launchSingleTop = true } },
+                    onOpenNotificationSettings = { navController.navigate("notification_settings") { launchSingleTop = true } }
                 )
             }
-            composable("restaurant_revenue_detail") {
-                RestaurantRevenueDetailScreen(
+
+            // 2. ĐƠN HÀNG
+            composable(NavigationRestaurant.Orders.route) {
+                RestaurantOrderScreen(
+                    workspaceViewModel = workspaceViewModel,
+                    onOpenMessages = { navController.navigate("message_center") { launchSingleTop = true } },
+                    onChatWithDriver = { driverUid, orderId ->
+                        coroutineScope.launch {
+                            runCatching {
+                                chatRepository.createConversation(driverUid, "shipper", orderId)
+                            }.onSuccess { convId ->
+                                navController.navigate("chat_detail/$convId")
+                            }.onFailure {
+                                Toast.makeText(context, "Chưa mở được hội thoại với tài xế.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                )
+            }
+
+            // 3. THỰC ĐƠN
+            composable(NavigationRestaurant.Menu.route) {
+                val canManageMenu = workspaceState.store?.capabilities?.canManageMenu ?: true
+                RestaurantMenuScreen(canManageMenu = canManageMenu)
+            }
+
+            // 4. TÀI CHÍNH
+            composable(NavigationRestaurant.Finance.route) {
+                RestaurantFinanceScreen(workspaceViewModel = workspaceViewModel)
+            }
+
+            // 5. QUẢN LÝ (hợp nhất Cửa hàng + Tài khoản)
+            composable(NavigationRestaurant.Manage.route) {
+                RestaurantManageHubScreen(
+                    workspaceViewModel = workspaceViewModel,
+                    onStoreProfileClick = { navController.navigate("restaurant_info_settings") },
+                    onScheduleClick = { navController.navigate("restaurant_schedule") },
+                    onStaffClick = { navController.navigate("restaurant_staff") },
+                    onReviewsClick = { navController.navigate("restaurant_reviews") },
+                    onNotificationsClick = { navController.navigate("notification_settings") },
+                    onActivityHistoryClick = { navController.navigate("activity_history") },
+                    onMessagesClick = { navController.navigate("message_center") },
+                    onHelpAssistantClick = { navController.navigate("foodhub_support") { launchSingleTop = true } },
+                    onHelpSupportClick = { navController.navigate("help_support") },
+                    onSecurityClick = { navController.navigate("security_settings") },
+                    onLogoutClick = onLogout
+                )
+            }
+
+            // Các màn hình chi tiết / cài đặt có điều hướng quay lại rõ ràng
+            composable("foodhub_support") {
+                MealAdvisorScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenDish = {},
+                    staff = true
+                )
+            }
+
+            composable("restaurant_info_settings") {
+                RestaurantInfoScreen(
+                    onBackClick = {
+                        workspaceViewModel.refreshNow()
+                        navController.popBackStack()
+                    }
+                )
+            }
+
+            composable("restaurant_schedule") {
+                StoreScheduleScreen(
+                    initialPrepMinutes = workspaceState.store?.avgPrepMinutes ?: 20,
                     onBackClick = { navController.popBackStack() },
-                    homeViewModel = dashboardViewModel
+                    onSaved = {
+                        workspaceViewModel.refreshNow()
+                        navController.popBackStack()
+                    }
+                )
+            }
+
+            composable("restaurant_staff") {
+                val caps = workspaceState.store?.capabilities
+                    ?: com.example.dacs_3_composer.core.model.StoreCapabilitiesDto()
+                StoreStaffScreen(
+                    capabilities = caps,
+                    onBackClick = { navController.popBackStack() }
+                )
+            }
+
+            composable("restaurant_reviews") {
+                val canReply = workspaceState.store?.capabilities?.canManageStore ?: true
+                StoreReviewsScreen(
+                    canReply = canReply,
+                    onBackClick = { navController.popBackStack() },
+                    onReplied = { workspaceViewModel.refreshNow(forceInvalidate = false) }
+                )
+            }
+
+            composable("notification_settings") {
+                NotificationSettingsScreen(onBackClick = { navController.popBackStack() })
+            }
+
+            composable("activity_history") {
+                ActivityHistoryScreen(onBackClick = { navController.popBackStack() })
+            }
+
+            composable("security_settings") {
+                SecurityScreen(onBackClick = { navController.popBackStack() })
+            }
+
+            composable("help_support") {
+                HelpSupportScreen(
+                    onBackClick = { navController.popBackStack() },
+                    onChatSupportClick = {
+                        coroutineScope.launch {
+                            runCatching {
+                                chatRepository.contactSupport(myRole = "RESTAURANT")
+                            }.onSuccess { convId ->
+                                navController.navigate("chat_detail/$convId")
+                            }.onFailure {
+                                Toast.makeText(context, "Chưa kết nối được tới hỗ trợ FoodHub.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
                 )
             }
 
@@ -169,52 +334,6 @@ fun MainRouteContainerRestaurant(
             ) { backStackEntry ->
                 val convId = backStackEntry.arguments?.getString("conversationId") ?: ""
                 ChatDetailScreen(conversationId = convId, onBackClick = { navController.popBackStack() })
-            }
-
-            composable(NavigationRestaurant.Orders.route) { RestaurantOrderScreen() }
-
-            composable(NavigationRestaurant.Store.route) {
-                RestaurantManageScreen(
-                    restaurantId = currentUserId,
-                    onBackClick = { navController.popBackStack() },
-                    onEditCoverClick = { },
-                    onEditDishClick = { }
-                )
-            }
-
-            composable(NavigationRestaurant.Menu.route) { RestaurantMenuScreen() }
-
-            composable(NavigationRestaurant.Account.route) {
-                RestauranProfileScreen(
-                    onStoreInfoClick = { navController.navigate("restaurant_info_settings") },
-                    onNotificationSettingClick = { navController.navigate("notification_settings") },
-                    onActivityHistoryClick = { navController.navigate("activity_history") },
-                    onSecurityClick = { navController.navigate("security_settings") },
-                    onHelpClick = { navController.navigate("help_support") },
-                    onLogoutClick = onLogout
-                )
-            }
-
-            composable("restaurant_info_settings") { RestaurantInfoScreen(onBackClick = { navController.popBackStack() }) }
-            composable("notification_settings") { NotificationSettingsScreen(onBackClick = { navController.popBackStack() }) }
-            composable("activity_history") { ActivityHistoryScreen(onBackClick = { navController.popBackStack() }) }
-            composable("security_settings") { SecurityScreen(onBackClick = { navController.popBackStack() }) }
-
-            composable("help_support") {
-                HelpSupportScreen(
-                    onBackClick = { navController.popBackStack() },
-                    onChatSupportClick = {
-                        coroutineScope.launch {
-                            try {
-                                // Gọi repository để tạo/lấy hội thoại support thật
-                                val convId = chatRepository.contactSupport(myRole = "RESTAURANT")
-                                navController.navigate("chat_detail/$convId")
-                            } catch (e: Exception) {
-                                // Xử lý lỗi nếu cần
-                            }
-                        }
-                    }
-                )
             }
         }
     }
