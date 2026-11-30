@@ -8,11 +8,13 @@ import java.time.temporal.TemporalAdjusters
 enum class EarningsPeriod { WEEK, MONTH }
 
 data class EarningsDay(val date: LocalDate, val orders: List<Order>) {
-    val total: Double = orders.sumOf { it.shippingFee.coerceAtLeast(0.0) }
+    val total: Double = orders.sumOf { it.effectiveDriverEarning().coerceAtLeast(0.0) }
+    val grossShippingFee: Double = orders.sumOf { it.shippingFee.coerceAtLeast(0.0) }
 }
 
 data class EarningsSummary(val start: LocalDate, val end: LocalDate, val days: List<EarningsDay>, val previousTotal: Double, val undatedCount: Int) {
     val total = days.sumOf { it.total }
+    val grossShippingFeeTotal = days.sumOf { it.grossShippingFee }
     val orderCount = days.sumOf { it.orders.size }
     val averagePerOrder = if (orderCount == 0) 0.0 else total / orderCount
     val bestDay = days.filter { it.orders.isNotEmpty() }.maxByOrNull { it.total }
@@ -31,6 +33,6 @@ fun earningsSummary(orders: List<Order>, shipperId: String, anchor: LocalDate, p
     val days = generateSequence(start) { it.plusDays(1) }.takeWhile { !it.isAfter(end) }
         .map { EarningsDay(it, byDay[it].orEmpty().sortedByDescending { order -> order.completedAt }) }.toList()
     val previousTotal = dated.filter { !it.first.isBefore(previousStart) && it.first.isBefore(start) }
-        .sumOf { it.second.shippingFee.coerceAtLeast(0.0) }
+        .sumOf { it.second.effectiveDriverEarning().coerceAtLeast(0.0) }
     return EarningsSummary(start, end, days, previousTotal, completed.size - dated.size)
 }

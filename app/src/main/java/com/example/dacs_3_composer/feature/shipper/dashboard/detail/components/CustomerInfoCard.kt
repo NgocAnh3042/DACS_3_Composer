@@ -23,7 +23,8 @@ fun CustomerInfoCard(
     customerName: String,
     customerPhone: String,
     customerAddress: String,
-    restaurantName: String
+    restaurantName: String,
+    restaurantAddress: String = ""
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -68,25 +69,38 @@ fun CustomerInfoCard(
             HorizontalDivider(color = Color(0xFFF3F4F6), thickness = 1.dp)
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Địa chỉ giao hàng (Khách hàng)
-            Row {
-                Icon(Icons.Default.LocationOn, null, tint = Color(0xFF2563EB), modifier = Modifier.size(20.dp))
+            // Điểm số ①: Lấy hàng tại Quán
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    modifier = Modifier.size(22.dp).background(Color(0xFF2159BC), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("1", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
-                    Text(text = "Địa chỉ giao hàng", fontSize = 12.sp, color = Color(0xFF9CA3AF), fontWeight = FontWeight.Medium)
-                    Text(text = customerAddress, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color(0xFF374151))
+                    Text(text = "Điểm số 1 • Lấy hàng tại quán", fontSize = 12.sp, color = Color(0xFF2159BC), fontWeight = FontWeight.SemiBold)
+                    Text(text = restaurantName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF111827))
+                    if (restaurantAddress.isNotBlank()) {
+                        Text(text = restaurantAddress, fontSize = 12.sp, color = Color(0xFF6B7280))
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Điểm lấy hàng (Nhà hàng)
-            Row {
-                Icon(Icons.Default.Storefront, null, tint = Color(0xFFEF4444), modifier = Modifier.size(20.dp))
+            // Điểm số ②: Giao hàng cho Khách
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    modifier = Modifier.size(22.dp).background(Color(0xFFDC2626), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("2", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
-                    Text(text = "Điểm lấy hàng", fontSize = 12.sp, color = Color(0xFF9CA3AF), fontWeight = FontWeight.Medium)
-                    Text(text = restaurantName, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color(0xFF374151))
+                    Text(text = "Điểm số 2 • Giao hàng cho khách", fontSize = 12.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                    Text(text = customerAddress, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color(0xFF374151))
                 }
             }
         }
