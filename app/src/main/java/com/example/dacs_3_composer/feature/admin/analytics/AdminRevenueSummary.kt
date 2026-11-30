@@ -8,8 +8,45 @@ import java.time.temporal.TemporalAdjusters
 
 enum class AdminPeriod { WEEK, MONTH }
 
+enum class AdminFinanceWindow(val apiCode: String, val label: String) {
+    DAY("day", "Ngày"),
+    WEEK("week", "Tuần"),
+    MONTH("month", "Tháng"),
+    CUSTOM("custom", "Tùy chọn")
+}
+
+fun resolveAdminFinanceDateRange(
+    window: AdminFinanceWindow,
+    anchor: LocalDate,
+    customStart: String = "",
+    customEnd: String = ""
+): Pair<LocalDate, LocalDate> {
+    return when (window) {
+        AdminFinanceWindow.DAY -> anchor to anchor
+        AdminFinanceWindow.WEEK -> {
+            val start = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            start to start.plusDays(6)
+        }
+        AdminFinanceWindow.MONTH -> {
+            val start = anchor.withDayOfMonth(1)
+            start to start.plusMonths(1).minusDays(1)
+        }
+        AdminFinanceWindow.CUSTOM -> {
+            val s = runCatching { LocalDate.parse(customStart.trim()) }.getOrNull() ?: anchor.withDayOfMonth(1)
+            val e = runCatching { LocalDate.parse(customEnd.trim()) }.getOrNull() ?: anchor
+            if (s.isAfter(e)) e to s else s to e
+        }
+    }
+}
+
+/**
+ * Lưu ý: `AdminRevenueSummary` dùng cho thống kê giá trị đơn hoàn tất theo cửa hàng / đơn hàng.
+ * Trên Dashboard Admin mới, tổng `Order.totalPrice` được gọi đúng bản chất là
+ * "Tổng giá trị đơn hoàn tất", KHÔNG gọi là doanh thu nền tảng FoodHub.
+ */
 data class AdminRevenueDay(val date: LocalDate, val orders: List<Order>) {
     val revenue = orders.sumOf { it.totalPrice.coerceAtLeast(0.0) }
+    val completedOrderValue = revenue
 }
 
 data class AdminRevenueSummary(
