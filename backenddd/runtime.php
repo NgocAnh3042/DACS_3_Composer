@@ -43,7 +43,7 @@ function foodhubInvalidateJsonCache(string ...$prefixes): void {
     if (!is_dir($directory)) return;
     foreach ($prefixes as $prefix) {
         $exact = $directory.'/'.$prefix;
-        if (is_file($exact)) { @unlink($exact); continue; }
+        if (is_file($exact)) { @unlink($exact); }
         foreach (glob($directory.'/'.$prefix.'*.json') ?: [] as $matched) {
             if (is_file($matched)) @unlink($matched);
         }

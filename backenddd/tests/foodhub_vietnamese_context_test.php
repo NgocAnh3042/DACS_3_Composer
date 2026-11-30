@@ -73,7 +73,7 @@ $customerFaqCases = [
     ['Sao mình không thêm được món của 2 quán vào cùng 1 giỏ?', '1 quán'],
     ['Đặt gộp 2 quán chung 1 đơn được không?', '2 đơn riêng'],
     ['Làm sao để đặt món trên FoodHub vậy?', 'Thêm vào giỏ'],
-    ['Đặt trước giờ giao cho tối nay được không shop?', 'giao ngay'],
+    ['Đặt trước giờ giao cho tối nay được không shop?', 'hẹn giờ giao'],
     ['Mình muốn dặn quán không bỏ hành thì ghi chú ở đâu?', 'Tin nhắn'],
     ['Cho mình số điện thoại shipper giao đơn này với', 'Tin nhắn'],
     ['Làm sao chat với quán vậy shop?', 'Tin nhắn'],
@@ -150,11 +150,11 @@ foreach ([
     okCtx($res === null, "Meal/combo query '{$mealMoodQ}' must route to TiDB MealAdvisor (null), got: " . var_export($res, true));
 }
 
-// 6. Verify 300-sample Vietnamese JSONL Training Dataset integrity & safety (7 checks)
+// 6. Verify 500-sample Vietnamese JSONL Training Dataset integrity & safety (7 checks)
 $datasetPath = __DIR__ . '/../../docs/AI_TRAINING_DATASET.jsonl';
 okCtx(is_file($datasetPath), 'AI_TRAINING_DATASET.jsonl exists');
 $lines = array_values(array_filter(file($datasetPath, FILE_IGNORE_NEW_LINES) ?: [], static fn($l) => trim($l) !== ''));
-okCtx(count($lines) >= 300, 'Dataset has at least 300 curated Vietnamese samples, got ' . count($lines));
+okCtx(count($lines) === 500, 'Dataset has 500 curated Vietnamese samples, got ' . count($lines));
 okCtx(count($lines) === count(array_unique($lines)), 'Dataset has zero duplicate JSONL conversation rows');
 $allValidJson = true;
 $noHumanClaim = true;
@@ -250,4 +250,54 @@ okCtx(in_array('Sinh tố', MenuKnowledge::matchedCategories('Uống sinh tố t
 okCtx(MenuKnowledge::isMainDish(['name' => 'Mì Ramen Tonkotsu', 'category' => 'Món Nhật']), 'Ramen Món Nhật classified as main dish');
 okCtx(MenuKnowledge::isSideDish(['name' => 'Chè khúc bạch hạnh nhân', 'category' => 'Chè']), 'Chè classified as side/dessert dish');
 
-echo "PASS: {$checks} Vietnamese context & dataset checks\n";
+// 10. Expanded NLU: mk password disambiguation, dialectal phrases, exact km shipping fee & new FAQs (16 checks)
+okCtx(str_contains(FoodHubKnowledgeBase::expandVietnamese('quen mk dang nhap rui'), 'quen mat khau'), 'quen mk -> quen mat khau');
+okCtx(str_contains(FoodHubKnowledgeBase::expandVietnamese('cho mk hoi chut'), 'cho minh hoi'), 'cho mk hoi -> cho minh hoi');
+okCtx(str_contains(FoodHubKnowledgeBase::expandVietnamese('tx di toi mo roi'), 'toi dau'), 'toi mo -> toi dau');
+okCtx(str_contains(FoodHubKnowledgeBase::expandVietnamese('co vch nao xai dc ko'), 'ma giam gia'), 'vch -> ma giam gia');
+
+okCtx(str_contains((string)askRole($db, 'quen mk dang nhap rui lam sao lay lai'), 'Quên mật khẩu'), 'Quên mk routes to password recovery');
+okCtx(str_contains((string)askRole($db, 'Quán cách 4.2 km thì phí ship bao nhiêu tiền vậy?'), '35.000đ'), 'Exact 4.2 km fee calculation = 35.000đ');
+okCtx(str_contains((string)askRole($db, 'Quán cách 2.8 km thì phí ship bn?'), '15.000đ'), 'Exact 2.8 km fee calculation = 15.000đ');
+okCtx(str_contains((string)askRole($db, 'Làm sao đặt lại đơn cũ hôm qua nhanh nhất?'), 'Đặt lại đơn cũ'), 'One-tap reorder FAQ');
+okCtx(str_contains((string)askRole($db, 'App có thanh toán ví MoMo hay thẻ Visa không?'), 'PayOS'), 'MoMo/Visa FAQ');
+okCtx(str_contains((string)askRole($db, 'Xem lịch sử thanh toán ở đâu vậy shop?'), 'Lịch sử thanh toán'), 'Payment history FAQ');
+okCtx(str_contains((string)askRole($db, 'Quán đang làm món rồi hủy đơn được không?'), 'Chờ quán xác nhận'), 'Cancel processing order FAQ');
+okCtx(str_contains((string)askRole($db, 'Mình muốn đặt hộ đồ ăn cho mẹ ở địa chỉ khác được không?'), 'Địa chỉ giao hàng'), 'Order for family/gift FAQ');
+okCtx(str_contains((string)askRole($db, 'Nhờ shipper ghé tạp hóa mua thêm gói thuốc lá được không?'), 'trong đơn hàng'), 'Outside errand polite refusal FAQ');
+okCtx(str_contains((string)askRole($db, 'Số hotline tổng đài FoodHub là số mấy?'), 'Gửi phiếu hỗ trợ'), 'Official in-app support channel FAQ');
+okCtx(str_contains((string)askRole($db, 'Bật trạng thái online nhận đơn mới ở đâu vậy?', 'driver', 3), 'Sẵn sàng'), 'Driver online switch FAQ');
+okCtx(str_contains((string)askRole($db, 'Đơn PayOS có thu tiền mặt của khách nữa không?', 'driver', 3), 'PayOS'), 'Driver PayOS vs COD earnings FAQ');
+
+// 11. Friendly "Ngoài phạm vi cho phép" responses & LLM guardrail (12 checks)
+foreach ([
+    ['Giải giúp mình phương trình bậc hai 2x^2 - 5x + 2 = 0', 'customer', 1],
+    ['Viết code Python sắp xếp mảng giúp mình đi', 'customer', 1],
+    ['Giá vàng SJC hôm nay bao nhiêu một lượng vậy?', 'customer', 1],
+    ['Bitcoin tối nay tăng hay giảm thế AI?', 'customer', 1],
+    ['Đặt giúp anh 1 vé máy bay đi Hà Nội sáng mai', 'customer', 1],
+    ['Gọi cho mình 1 chiếc xe ôm chở đi sân bay với', 'customer', 1],
+    ['Xem bói tử vi cung Bọ Cạp tháng này sao hả bot?', 'customer', 1],
+    ['asdfghjkl qwerty 12345', 'customer', 1],
+    ['??? !!! ...', 'customer', 1],
+    ['Chỉ anh cách chạy quảng cáo Facebook Ads kéo khách với', 'seller', 2],
+    ['Bằng lái xe A1 mất hồ sơ gốc làm lại tốn bao nhiêu?', 'driver', 3],
+] as [$oosQuery, $roleName, $uidNum]) {
+    $oosAns = askRole($db, $oosQuery, $roleName, $uidNum);
+    okCtx($oosAns !== null && str_contains(MealAdvisor::folded($oosAns), 'ngoai pham vi cho phep'), "Out-of-scope '{$oosQuery}' ({$roleName}) must reply warmly with 'ngoài phạm vi cho phép', got: " . var_export($oosAns, true));
+}
+
+// Guardrail blocks LLM if it forgets "ngoài phạm vi" and tries to solve the math question
+$oosAdvisor = new MealAdvisor(
+    ['model' => MealAdvisor::GROQ_MODEL, 'api_key' => 'gsk_mock'],
+    static fn(): array => ['emotion' => 'neutral', 'reply' => 'Nghiệm của phương trình là x = 2 và x = 0.5 nha!']
+);
+$safeOosFallback = FoodHubKnowledgeBase::friendlyOutOfScopeReply('customer', 'mình', 'academic_or_coding');
+$guardedOos = $oosAdvisor->humanizeSupport('Giải phương trình 2x^2 - 5x + 2 = 0', [], ['intent' => 'out_of_scope'], $safeOosFallback);
+okCtx($guardedOos === $safeOosFallback, 'Guardrail blocks off-topic LLM answer that omits ngoài phạm vi boundary');
+
+// Non-food unrecognized query hasFoodOrMenuSignal === false (while real food query === true)
+okCtx(!MenuKnowledge::hasFoodOrMenuSignal('Ai là tổng thống đầu tiên của nước Pháp?'), 'Non-food trivia has no food signal');
+okCtx(MenuKnowledge::hasFoodOrMenuSignal('Món ít muối giàu protein'), 'Food nutrition query retains food signal');
+
+echo "PASS: {$checks} Vietnamese context, out-of-scope & 500-sample dataset checks\n";

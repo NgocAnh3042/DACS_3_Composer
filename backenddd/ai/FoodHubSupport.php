@@ -36,13 +36,13 @@ final class FoodHubSupport {
             'voucher'=>'voucher|ma (?:giam|khuyen)|khuyen mai|ma giam gia|co ma giam|dung ma',
             'history'=>'lich su (?:mua|dat|don)|nhung mon.*(?:tung|da) (?:mua|dat)|hay dat mon gi',
             'pay'=>'thanh toan|vi dien tu|tien mat|payos|chuyen khoan',
-            'order'=>'(?<!thuc )(?<!hoa )don (?:tui|toi|minh|hang|cua|moi|gan|nay|do|dau|#?\d+)|(?<!thuc )(?<!hoa )don.*(?:dat|giao)|shipper|ship toi dau|chua (?:thay )?giao|doi.*(?:tieng|phut)|giao cham|giao hang.*lau|khi nao.*(?:giao|toi)|tai xe|dau roi|o dau roi|sao.*lau|sao chua thay|bao lau nua|con cach bao lau|ship lau|bao gio.*(?:giao|toi)|don bao gio|lau du vay',
-            'fee'=>'^(?:cho (?:minh|toi|em) hoi )?(?:phi (?:ship|giao hang|van chuyen)|tien ship)(?: hien tai| la| bao nhieu| bn| the nao| vay| ban| shop| em| a| nhi)*[?!. ]*$',
+            'order'=>'(?<!thuc )(?<!hoa )don (?:tui|toi|minh|hang|cua|moi|gan|nay|do|dau|#?\d+)|(?<!thuc )(?<!hoa )don.*(?:dat|giao)|shipper|ship toi dau|chua (?:thay )?giao|doi.*(?:tieng|phut)|giao cham|giao hang.*lau|khi nao.*(?:giao|toi)|tai xe|dau roi|o dau roi|toi mo roi|sao.*lau|sao chua thay|bao lau nua|con cach bao lau|ship lau|bao gio.*(?:giao|toi)|don bao gio|lau du vay|kiem tra.*don vua dat|khong thay don dau',
+            'fee'=>'(?:^(?:cho (?:minh|toi|em|anh|chi) hoi )?(?:phi (?:ship|giao hang|van chuyen)|tien ship)(?: hien tai| la| bao nhieu| the nao| vay| ban| shop| em| a| nhi)*[?!. ]*$)|(?:(?:cach\s+)?\d+(?:[.,]\d+)?\s*km.*(?:phi\s*(?:ship|giao)|tien\s*ship|tinh\s*ship))|(?:(?:sao|tai sao).*(?:phi\s*ship|tien\s*ship).*(?:cao|dat|\d+\s*k|\d+\.\d+))|(?:cach tinh\s+(?:phi\s*(?:ship|giao hang)|tien\s*ship))',
             'allergy'=>'di ung|phan ve',
             'identity'=>'ban la ai|nguoi that|nhan vien that|ban la bot|ban la robot|la ai hay nguoi|tro ly ao',
             'farewell'=>'^(?:tam biet.*|bye.*|bai bai.*|thoi khong can nua.*|thoi khoi.*|chuc shop.*|hen gap lai.*)[!. ?❤️😊]*$',
             'thanks'=>'^(?:(?:ok|oke|okê)\s*(?:nha|nhe)?\s*)?(?:shop de thuong.*|cam on.*|thanks.*|ok nhe|oke nha|oke|okê|do an ngon.*|mon ngon.*)[!. ?❤️🥰😊]*$',
-            'role'=>'quan ly mon|cap nhat don|nhan don|huong dan giao|tro giup|ban giup duoc gi|lam gi duoc|(?:^|\b)(?:xin chao|chao|hello|hi|hey|alo|shop oi|cho minh hoi chut|co ai o do khong)(?:\s+(?:shop|ban|em|foodhub|oi|nhe|nha|a))*[!. ?]*$'
+            'role'=>'quan ly mon|cap nhat don|nhan don|huong dan giao|tro giup|ban giup duoc gi|lam gi duoc|co the giup gi|(?:^|\b)(?:xin chao|chao|hello|hi|hey|alo|shop oi|cho minh hoi chut|co ai o do khong)(?:\s+(?:shop|ban|em|foodhub|oi|nhe|nha|a))*[!. ?]*$'
         ] as $intent=>$pattern) if (preg_match('~'.$pattern.'~u',$q)) return $intent;
         return null;
     }
@@ -117,17 +117,32 @@ final class FoodHubSupport {
         if (!$kind && $prev && (self::intent($priorQ)==='allergy' || str_contains($prior,'nguy cơ tiếp xúc chéo')) && !preg_match('/doi chu de|xem menu|thuc don|khau phan/',$q)) $kind='allergy';
 
         // Contextual FAQ / Policy retrieval (high-confidence match overrides generic voucher/order/clarify fallbacks)
+        $hasExplicitOrderId=(bool)preg_match('/(?:#|\bdon(?:\s+hang)?\s+)\d+\b/',$q);
         $kb=FoodHubKnowledgeBase::retrieve($text,$me['role'],$history);
         if ($kb!==null && (
             $kind===null
-            || ($kind==='voucher' && $kb['id']==='voucher_troubleshoot')
-            || ($kind==='report' && $kb['id']==='seller_revenue_and_categories' && preg_match('/\b(lam sao|cach|huong dan|o dau|nut nao|xem chi tiet bieu do)\b/',$q))
-            || ($kind==='order' && in_array($kb['id'],['contact_shipper_store','delivered_not_received','delivery_time_tracking','order_cancelled_by_store','change_address_phone','driver_store_issue','driver_customer_unreachable','driver_vehicle_breakdown_or_incident','seller_menu_operations'],true) && !preg_match('/(?:#|\bdon\s+)\d+\b/',$q))
-            || ($kind==='role' && in_array($kb['id'],['seller_menu_operations','seller_revenue_and_categories','driver_store_issue','driver_customer_unreachable','driver_vehicle_breakdown_or_incident','partner_register'],true))
+            || ($kind==='voucher' && in_array($kb['id'],['voucher_troubleshoot','ai_smart_upsell_voucher','freeship_promo'],true))
+            || ($kind==='pay' && !$hasExplicitOrderId && in_array($kb['id'],['unsupported_ewallets_cards','payos_qr_expired_or_change_method','payment_history_receipt','payos_pending_sync','driver_earnings_cod_rule'],true))
+            || ($kind==='cancel' && !$hasExplicitOrderId && $kb['id']==='cancel_processing_or_shipping_order')
+            || ($kind==='history' && in_array($kb['id'],['ai_personalization_privacy','payment_history_receipt'],true))
+            || ($kind==='fee' && $kb['id']==='weather_rain_peak_hour_fee')
+            || ($kind==='report' && in_array($kb['id'],['seller_revenue_and_categories','driver_earnings_cod_rule'],true) && preg_match('/\b(lam sao|cach|tinh sao|huong dan|o dau|nut nao|xem chi tiet bieu do|thu ho|payos)\b/',$q))
+            || ($kind==='order' && !$hasExplicitOrderId && in_array($kb['id'],['contact_shipper_store','delivered_not_received','delivery_time_tracking','order_cancelled_by_store','change_address_phone','change_or_modify_items','apartment_office_delivery','order_for_others_gift','extra_errand_outside_menu','ai_scheduled_delivery','ai_reorder_past_order','driver_store_issue','driver_customer_unreachable','driver_vehicle_breakdown_or_incident','driver_online_accept_workflow','driver_earnings_cod_rule','seller_menu_operations','seller_order_workflow'],true))
+            || ($kind==='role' && $kb['score']>=4)
         )) {
             $kbFacts=['intent'=>'faq','knowledgeId'=>$kb['id'],'knowledgeTopic'=>$kb['topic'],'verifiedKnowledge'=>$kb['facts'],'emotion'=>$emotion];
             if ($kb['requiresTicketHint']) $kbFacts['actionRequired']='Gửi phiếu hỗ trợ';
             return self::dispatch($humanize,$text,$history,$kbFacts,$kb['fallback'],$summary,$approvedPrefs);
+        }
+
+        // Friendly out-of-scope & gibberish detection across all roles
+        if (!$kind) {
+            $oos=FoodHubKnowledgeBase::detectOutOfScope($text,$me['role'],$history);
+            if ($oos!==null) {
+                $pronoun=ConversationContext::detectPronoun($text,$history,$summary);
+                $oosFallback=FoodHubKnowledgeBase::friendlyOutOfScopeReply($me['role'],$pronoun,$oos['reason']);
+                return self::dispatch($humanize,$text,$history,['intent'=>'out_of_scope','outOfScopeReason'=>$oos['reason'],'role'=>$me['role'],'emotion'=>$emotion],$oosFallback,$summary,$approvedPrefs);
+            }
         }
 
         // Vietnamese meal/weather/mood cues ("trời mưa lạnh ăn gì?", "cuối tháng hết tiền ăn gì rẻ no?") -> route to TiDB MealAdvisor
@@ -137,6 +152,11 @@ final class FoodHubSupport {
 
         if (!$kind && $classify && ($me['role']!=='customer' || !$prev || !($prev['dishIds']??[]) || preg_match('/\b(tien|ship|giao|don|doi|loi|buc|hu|hong|su co|tai khoan)\b/',$q)) && !preg_match('/\b(mon|menu|thuc don|an|mi|mien|chao|com|bun|pho|quan|cay|re nhat|goi y|combo|set|suat|khau phan|bua|giai khat|nuoc|uong|tra sua|ca phe|banh|an vat|trang mieng|chay|nuong|pizza|burger|xoi|hai san|oc|sushi|ramen|udon|tokbokki|kimbap|sinh to|che)\b/',$q)) {
             $kind=$classify($text,$priorQ);
+        }
+        if ($kind==='out_of_scope') {
+            $pronoun=ConversationContext::detectPronoun($text,$history,$summary);
+            $oosFallback=FoodHubKnowledgeBase::friendlyOutOfScopeReply($me['role'],$pronoun,'general');
+            return self::dispatch($humanize,$text,$history,['intent'=>'out_of_scope','outOfScopeReason'=>'classified_out_of_scope','role'=>$me['role'],'emotion'=>$emotion],$oosFallback,$summary,$approvedPrefs);
         }
         if ($kind==='faq' && $kb!==null) {
             $kbFacts=['intent'=>'faq','knowledgeId'=>$kb['id'],'knowledgeTopic'=>$kb['topic'],'verifiedKnowledge'=>$kb['facts'],'emotion'=>$emotion];
@@ -156,8 +176,18 @@ final class FoodHubSupport {
         if ($kind==='thanks') return self::dispatch($humanize,$text,$history,['intent'=>'thanks','emotion'=>$emotion],'Dạ cảm ơn mình nhiều nha! Khi cần xem đơn hoặc tìm món, cứ nhắn em nhé.',$summary,$approvedPrefs);
         if ($kind==='role') return self::dispatch($humanize,$text,$history,['intent'=>'role','role'=>$me['role'],'emotion'=>$emotion],self::guide($me['role']),$summary,$approvedPrefs);
         if ($kind==='fee') {
-            $msg='Phí giao hàng từ 1–3 km là '.MenuKnowledge::money($fee).', trên 3 km cứ thêm mỗi 1 km cộng thêm 10.000đ (ví dụ 4 km là 25.000đ). Tổng sau voucher hiển thị ở màn hình xác nhận đơn.';
-            return self::dispatch($humanize,$text,$history,['intent'=>'fee','baseDeliveryFee'=>$fee,'baseFeeFormatted'=>MenuKnowledge::money($fee),'rule'=>'1-3km: 15.000đ, trên 3km: +10.000đ mỗi 1km tiếp theo (ví dụ 4km = 25.000đ)','emotion'=>$emotion],$msg,$summary,$approvedPrefs);
+            $calcPrefix='';
+            $exactFacts=[];
+            if (preg_match('/(\d+(?:[.,]\d+)?)\s*km\b/',$q,$dm)) {
+                $km=(float)str_replace(',','.',$dm[1]);
+                if ($km>0 && $km<=100) {
+                    $calcFee=$km<=3.0?$fee:($fee+ceil($km-3.0)*10000.0);
+                    $calcPrefix='Với quãng đường '.$dm[1].' km thì phí giao hàng là '.MenuKnowledge::money($calcFee).'. ';
+                    $exactFacts=['distanceKm'=>$km,'calculatedFee'=>$calcFee,'calculatedFeeFormatted'=>MenuKnowledge::money($calcFee)];
+                }
+            }
+            $msg=$calcPrefix.'Phí giao hàng từ 1–3 km là '.MenuKnowledge::money($fee).', trên 3 km cứ thêm mỗi 1 km cộng thêm 10.000đ (ví dụ 4 km là 25.000đ). Tổng sau voucher hiển thị ở màn hình xác nhận đơn.';
+            return self::dispatch($humanize,$text,$history,array_merge(['intent'=>'fee','baseDeliveryFee'=>$fee,'baseFeeFormatted'=>MenuKnowledge::money($fee),'rule'=>'0-3km: 15.000đ, trên 3km: +10.000đ mỗi 1km tiếp theo (ví dụ 4km = 25.000đ)','emotion'=>$emotion],$exactFacts),$msg,$summary,$approvedPrefs);
         }
         if ($kind==='allergy') {
             $refs=$prev['dishIds']??[];

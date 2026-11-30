@@ -138,6 +138,16 @@ try{
     $scopedStores=array_values(array_filter($storeId!==null?$mentions:$stores,static fn($s)=>(int)$s['dishes']>0));
     $categories=MenuKnowledge::categories($pdo,$ceiling,$storeId);
     $matchedCats=MenuKnowledge::matchedCategories($intentInput['message'],$categories);
+    if (!$personal && !$intent['unsupported'] && !$mentions && !$matchedCats
+        && MenuKnowledge::browse($input['message'],$stores)===null
+        && !MenuKnowledge::wantsMeal($intentInput['message'])
+        && !MenuKnowledge::hasFoodOrMenuSignal($input['message'],$stores,$categories,$input['history'])) {
+        $pronoun=ConversationContext::detectPronoun($input['message'],$input['history'],$chatSummary);
+        $oosMsg=FoodHubKnowledgeBase::friendlyOutOfScopeReply($me['role'],$pronoun,'general');
+        $respond(200,['data'=>['message'=>$oosMsg,'preferences'=>'','budget'=>$input['budget'],
+            'budgetScope'=>$input['budgetScope'],'deliveryFee'=>$fee,'catalogLimited'=>false,'recommendations'=>[],
+            'source'=>'support','kind'=>'out_of_scope','hasMore'=>false]]);
+    }
     $summary=['dishes'=>array_sum(array_column($scopedStores,'dishes')),'restaurants'=>count($scopedStores),
         'stores'=>array_slice($scopedStores,0,40),'categories'=>array_slice($categories,0,30)];
     $browse=MenuKnowledge::browse($input['message'],$stores);
@@ -278,7 +288,7 @@ try{
             }
         }
     }
-    if ($intent['unsupported']) $message='Mình có thể tra món, so sánh quán và ghép một bữa ăn cho một người. Với yêu cầu về dị ứng hoặc sức khỏe, bạn hãy xác nhận trực tiếp với quán.';
+    if ($intent['unsupported']) $message='Dạ yêu cầu này hiện nằm ngoài phạm vi cho phép tự động của FoodHub AI rồi ạ 😊 Với tư vấn bệnh lý/dinh dưỡng chuyên biệt, kiểm chứng dị ứng hoặc đặt tiệc nhiều khẩu phần, mình vui lòng trao đổi trực tiếp với nhà hàng để đảm bảo an toàn nhất nha. Nếu mình muốn tìm món lẻ hoặc ghép combo cho 1 người trong ngân sách thì cứ nhắn em nhé!';
     elseif ($page!==null && ($recommendations||$browse==='next')) {
         $message=$recommendations?'Trang này có '.count($recommendations).' món đang bán.':'Bạn đã đến cuối thực đơn trong phạm vi đang xem.';
         if ($page['hasMore']) $message.=' Nhắn “xem tiếp menu” để xem trang sau.';
