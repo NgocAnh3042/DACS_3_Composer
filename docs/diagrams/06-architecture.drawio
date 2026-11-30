@@ -1,0 +1,650 @@
+<mxfile host="Electron" agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/28.2.5 Chrome/138.0.7204.251 Electron/37.6.1 Safari/537.36" version="28.2.5" pages="6">
+  <diagram id="arc01" name="ARC-01 Kiến trúc tổng thể">
+    <mxGraphModel dx="1603" dy="963" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1620" pageHeight="920" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="arc01_v2" value="&lt;span style=&quot;font-weight: bold; color: rgb(0, 0, 0);&quot;&gt;ARC-01: Biểu đồ kiến trúc tổng thể hệ thống FoodHub&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-weight: normal; color: rgb(51, 51, 51);&quot;&gt;Ứng dụng Android (Kotlin/Compose), Backend PHP trên Alwaysdata, TiDB Cloud (TLS) và hệ sinh thái dịch vụ tích hợp&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=13;" parent="1" vertex="1">
+          <mxGeometry x="30" y="20" width="1560" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v3" value="1. Ứng dụng Android (Kotlin + Jetpack Compose + Material 3)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="40" y="94" width="340" height="760" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v4" value="4 Phân hệ UI theo vai trò&#xa;• Khách hàng (main_user)&#xa;• Nhà hàng (main_restaurant)&#xa;• Shipper (main_shipper)&#xa;• Admin (main_admin)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="144" width="290" height="125" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v5" value="ViewModel &amp;amp; StateFlow&#xa;• Home / Search / Cart / Orders&#xa;• MealAdvisorViewModel (AI)&#xa;• ShipperViewModel &amp;amp; ChatVM" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="299" width="290" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v6" value="Data &amp;amp; Network Layer&#xa;• FoodHubApi (Retrofit/OkHttp HTTP/2)&#xa;• FirebaseAuthInterceptor (ID Token)&#xa;• RAM Cache 60s + Coil" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="439" width="290" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v7" value="Client SDKs &amp;amp; Cảm biến&#xa;• Firebase Auth / FCM / RTDB SDK&#xa;• MapLibre Native 13.7 + GPS&#xa;• Cloudinary SDK + Chrome Custom Tabs" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="589" width="290" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v8" value="2. Backend PHP — Alwaysdata (chinh.alwaysdata.net)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="450" y="94" width="460" height="760" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v9" value="API Router &amp;amp; Middleware (backend/api/index.php)&#xa;• Xác thực Firebase Bearer Token &amp;amp; Role Guard&#xa;• Nén Gzip + Private JSON Cache (write-through)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="475" y="149" width="410" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="r7tUJQ0mVZCdwBQnHve_-3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=13;" edge="1" parent="1" source="arc01_v10" target="arc01_v11">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v10" value="Nghiệp vụ Cốt lõi&#xa;• Users, Stores, Menu, Orders, Deliveries&#xa;• Vouchers, Conversations, Notifications, Logs" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="475" y="279" width="410" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="r7tUJQ0mVZCdwBQnHve_-2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=13;" edge="1" parent="1" source="arc01_v11" target="arc01_v12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v11" value="AI Ordering &amp;amp; Recommendation Engine&#xa;• AiOrderingOrchestrator &amp;amp; AiOrderDraftService&#xa;• MenuKnowledge, FoodHubKnowledgeBase&#xa;• SearchHistoryService &amp;amp; RecommendationEngine" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="475" y="404" width="410" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v12" value="PayOS &amp;amp; Notification Connectors&#xa;• Ký tạo Payment Link + Webhook HMAC-SHA256&#xa;• Gửi Push FCM HTTP v1 (OAuth Service Account)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="475" y="554" width="410" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v13" value="Private Config &amp;amp; Cache (/home/chinh/private/foodhub)&#xa;• config.local.php, TLS CA (ISRG Root X1)&#xa;• Service Account JSON, PayOS/LLM Keys" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=0;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="475" y="684" width="410" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v14" value="3. Cơ sở dữ liệu &amp;amp; Dịch vụ Đám mây tích hợp" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="980" y="94" width="630" height="760" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v15" value="TiDB Cloud Serverless&lt;br&gt;(food_delivery_app)&lt;br&gt;39 bảng • PDO MySQL + TLS" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="1010" y="154" width="250" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v16" value="Firebase Ecosystem&#xa;• Firebase Authentication&#xa;• Firebase Cloud Messaging (FCM)&#xa;• Realtime Database (tracking/presence/typing)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1300" y="149" width="245" height="125" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v17" value="LLM Provider (Groq / Gemini)&#xa;• openai/gpt-oss-120b&#xa;• JSON Structured Output" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1010" y="334" width="250" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v18" value="Cổng thanh toán PayOS&#xa;• Payment Link QR v2&#xa;• Webhook xác nhận giao dịch" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1300" y="334" width="245" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v19" value="Cloudinary (CDN Ảnh)&#xa;• Ảnh quán, ảnh món, avatar, chat" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1010" y="499" width="250" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_v20" value="Dịch vụ Bản đồ mở&#xa;• OpenFreeMap (Vector Tiles)&#xa;• Photon / Geocoder (Tìm địa chỉ)&#xa;• OSRM (Tính tuyến giao hàng)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1300" y="499" width="245" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_e21" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc01_v4" target="arc01_v5" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_e22" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc01_v5" target="arc01_v6" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_e23" value="HTTPS REST + Bearer Token" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" parent="1" source="arc01_v6" target="arc01_v9" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_e24" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc01_v9" target="arc01_v10" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_e25" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0.895;entryY=0.004;entryDx=0;entryDy=0;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryPerimeter=0;" parent="1" source="arc01_v9" target="arc01_v11" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="783" y="260" />
+              <mxPoint x="842" y="260" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc01_e26" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0;entryY=0.5;entryDx=0;entryDy=0;exitX=0;exitY=0.75;exitDx=0;exitDy=0;" parent="1" source="arc01_v9" target="arc01_v12" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc01_e27" value="PDO MySQL / TLS" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.25;exitDx=0;exitDy=0;" parent="1" source="arc01_v10" target="arc01_v15" edge="1">
+          <mxGeometry x="0.3805" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc01_e28" value="SQL ứng viên / nháp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.25;exitDx=0;exitDy=0;" parent="1" source="arc01_v11" target="arc01_v15" edge="1">
+          <mxGeometry x="-0.261" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="940" y="433" />
+              <mxPoint x="940" y="212" />
+            </Array>
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc01_e29" value="HTTPS JSON Schema" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0.5;entryY=1;entryDx=0;entryDy=0;exitX=1;exitY=0.75;exitDx=0;exitDy=0;" parent="1" source="arc01_v11" target="arc01_v17" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="930" y="490" />
+              <mxPoint x="930" y="462" />
+              <mxPoint x="1135" y="462" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc01_e30" value="Create Link / Webhook" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.75;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" parent="1" source="arc01_v12" target="arc01_v18" edge="1">
+          <mxGeometry x="-0.3294" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1570" y="625" />
+              <mxPoint x="1570" y="460" />
+              <mxPoint x="1423" y="460" />
+            </Array>
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc01_e31" value="FCM HTTP v1 Push" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" parent="1" source="arc01_v12" target="arc01_v16" edge="1">
+          <mxGeometry x="0.3082" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1280" y="601" />
+              <mxPoint x="1280" y="211" />
+            </Array>
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc01_e32" value="Auth / RTDB / FCM" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=1;entryY=0.5;entryDx=0;entryDy=0;exitX=0.75;exitY=1;exitDx=0;exitDy=0;" parent="1" source="arc01_v7" target="arc01_v16" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="283" y="800" />
+              <mxPoint x="1590" y="800" />
+              <mxPoint x="1590" y="212" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc01_e33" value="Upload ảnh trực tiếp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" parent="1" source="arc01_v7" target="arc01_v19" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1135" y="660" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc01_e34" value="Tiles / Geocode / Route" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0.25;entryY=1;entryDx=0;entryDy=0;" parent="1" source="arc01_v7" target="arc01_v20" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="210" y="840" />
+              <mxPoint x="1361" y="840" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="arc02" name="ARC-02 Firebase Auth &amp; Phân quyền">
+    <mxGraphModel dx="1489" dy="894" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1520" pageHeight="780" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="arc02_v2" value="&lt;span style=&quot;font-weight: bold; color: rgb(0, 0, 0);&quot;&gt;ARC-02: Biểu đồ kiến trúc tích hợp Firebase Authentication với tài khoản và phân quyền trong FoodHub&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-weight: normal; color: rgb(51, 51, 51);&quot;&gt;Xác thực Email/Google -&amp;gt; Firebase ID Token -&amp;gt; Xác minh trên PHP API -&amp;gt; Ánh xạ vai trò TiDB (customer/seller/driver/admin)&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=13;" parent="1" vertex="1">
+          <mxGeometry x="30" y="20" width="1460" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_v3" value="Ứng dụng Android" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="40" y="94" width="390" height="620" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_v4" value="AuthScreen &amp;amp; AuthViewModel&#xa;• Email / Mật khẩu&#xa;• Google Credential Manager" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="149" width="340" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_v5" value="FirebaseAuthInterceptor &amp;amp; FoodHubApi&#xa;• Cache Firebase ID Token trên RAM&#xa;• Đính kèm Header Authorization: Bearer" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="294" width="340" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_v6" value="MainActivity &amp;amp; Role Router&#xa;• Lưu ánh xạ UID -&amp;gt; Role cục bộ&#xa;• Điều hướng: main_user / main_restaurant&#xa;  / main_shipper / main_admin" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="444" width="340" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_v7" value="Firebase Identity Provider" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="610" y="110" width="320" height="246" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_v8" value="Firebase Authentication&#xa;• Xác thực mật khẩu / Google ID Token&#xa;• Phát hành Firebase ID Token (JWT)&#xa;• Cấp định danh duy nhất firebase_uid" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="635" y="165" width="270" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_v9" value="Backend PHP (Alwaysdata)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="510" y="444" width="480" height="310" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_v10" value="Token Verification &amp;amp; Account Cache&#xa;• Xác minh chữ ký JWT / sub=firebase_uid&#xa;• Cache hồ sơ account($uid) 120s" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="535" y="490" width="430" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_v11" value="RBAC Guard &amp;amp; externalUser() Mapper&#xa;• Kiểm tra status=&#39;active&#39; (chặn suspended)&#xa;• Chặn tự đăng ký role=&#39;admin&#39; tại POST /users/me&#xa;• Ánh xạ DB -&amp;gt; Android: customer-&amp;gt;user, seller-&amp;gt;restaurant, driver-&amp;gt;shipper" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="535" y="625" width="430" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_v12" value="TiDB Cloud (food_delivery_app)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="1140" y="210" width="420" height="440" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_v13" value="Bảng users&#xa;• id (BIGINT PK)&#xa;• firebase_uid (UNIQUE)&#xa;• role: customer | seller | driver | admin&#xa;• status: active | suspended | pending&#xa;• Không lưu mật khẩu trong DB" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="1170" y="280" width="360" height="155" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_v14" value="Hồ sơ mở rộng theo vai trò&#xa;• merchants / stores (seller)&#xa;• drivers (driver)&#xa;• user_addresses (customer)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1170" y="475" width="360" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_e15" value="1. Đăng nhập Email / Google" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc02_v4" target="arc02_v8" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_e16" value="2. Firebase ID Token (JWT)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.75;exitDx=0;exitDy=0;" parent="1" source="arc02_v8" target="arc02_v5" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_e17" value="3. GET/POST /api/users/me + Bearer" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.75;exitDx=0;exitDy=0;" parent="1" source="arc02_v5" target="arc02_v10" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="440" y="365" />
+              <mxPoint x="440" y="400" />
+              <mxPoint x="750" y="400" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc02_e18" value="4. Kiểm tra trạng thái &amp;amp; quyền" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc02_v10" target="arc02_v11" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_e19" value="5. Tra cứu / Tạo hồ sơ&lt;div&gt;&amp;nbsp;theo firebase_uid&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="arc02_v11" target="arc02_v13" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_e20" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc02_v13" target="arc02_v14" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc02_e21" value="6. Trả User Profile + Role chuẩn" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc02_v11" target="arc02_v6" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="arc03" name="ARC-03 Trợ lý đặt món AI">
+    <mxGraphModel dx="1603" dy="963" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1580" pageHeight="820" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="arc03_v2" value="&lt;span style=&quot;font-weight: bold; color: rgb(0, 0, 0);&quot;&gt;ARC-03: Biểu đồ kiến trúc trợ lý đặt món AI trong ứng dụng Android và backend PHP&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-weight: normal; color: rgb(51, 51, 51);&quot;&gt;Hội thoại đa lượt + Đơn nháp Server-Owned + Smart Upsell + Đặt lại 1 chạm + Hẹn giờ giao + Chống trùng đơn&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=13;" parent="1" vertex="1">
+          <mxGeometry x="30" y="20" width="1520" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v3" value="1. Android AI UI Layer" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="40" y="94" width="350" height="660" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v4" value="MealAdvisorScreen (Compose)&#xa;• Chat đa lượt &amp;amp; Chip &#39;Đặt lại đơn cũ&#39;&#xa;• DishCard (&#39;Chọn đặt&#39; / Mở Profile món)&#xa;• StoreConflictCard &amp;amp; UpsellCard&#xa;• CheckoutSummaryCard &amp;amp; Hẹn giờ giao&#xa;• OrderCreatedSuccessCard" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="149" width="300" height="175" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v5" value="MealAdvisorViewModel&#xa;• Quản lý phiên hội thoại &amp;amp; activeQuote&#xa;• Sinh idempotencyKey cố định/báo giá" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="369" width="300" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v6" value="MealAdvisorRepository&#xa;• POST /api/ai/meal-advisor&#xa;• POST/PATCH /api/ai/order-drafts/*" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="519" width="300" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v7" value="2. Backend PHP AI Ordering Engine (Alwaysdata)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="455" y="94" width="655" height="660" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v8" value="AI Routes&#xa;• meal-advisor-route.php&#xa;• ai-order-draft-route.php" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="480" y="144" width="260" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v9" value="AiOrderingOrchestrator&#xa;• Nhận diện 20 Intent + Prompt Injection Guard&#xa;• Trích xuất SL, size/topping, giờ hẹn giao&#xa;• Nhận diện &#39;Chọn đặt 1x...&#39; &amp;amp; Reorder" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="472.5" y="264" width="275" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v10" value="MenuKnowledge &amp;amp; KnowledgeBase&#xa;• Lọc món thật đang bán theo danh mục động&#xa;• Ghép combo 1 chính + 1 phụ cùng quán&#xa;• Chuẩn hóa tiếng Việt, teencode &amp;amp; FAQ" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="472.5" y="460" width="275" height="125" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v11" value="AiOrderDraftService (State Machine)&#xa;• IDLE -&amp;gt; AWAITING_CONFIRMATION -&amp;gt; CREATED&#xa;• Kiểm tra 1 quán/đơn, phí ship km &amp;amp; ETA&#xa;• Tối ưu Voucher &amp;amp; Smart Upsell có đồng ý&#xa;• Báo giá VND + confirmationToken (10p)&#xa;• Transaction + Idempotency Lock" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="820" y="216.5" width="265" height="225" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v12" value="Private Cache &amp;amp; Rate Limiter&#xa;• Cache 5p/tài khoản, 4 lượt/phút, 20 lượt/giờ&#xa;• Fallback bảo thủ khi LLM timeout/quota" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=0;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="482.5" y="630" width="265" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v13" value="3. Dữ liệu &amp;amp; LLM" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="1200" y="94" width="390" height="660" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v14" value="Groq / Gemini LLM API&#xa;• Model openai/gpt-oss-120b&#xa;• JSON Schema (chỉ chọn từ ID thật)&#xa;• Không nhận token/địa chỉ/mật khẩu" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1225" y="154" width="340" height="125" as="geometry" />
+        </mxCell>
+        <mxCell id="L7KRwORF_xOt2NUZpyTZ-1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="arc03_v15" target="arc03_v16">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v15" value="TiDB Cloud — Bảng AI &amp;amp; Nghiệp vụ&#xa;• ai_order_drafts / ai_order_quotes&#xa;• ai_order_idempotency&#xa;• dishes, stores, vouchers, orders&#xa;• user_ai_preferences, ai_feedback" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="1225" y="369" width="340" height="175" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_v16" value="PayOS &amp;amp; FCM (sau tạo đơn)&#xa;• Trả checkoutUrl nếu chọn PayOS&#xa;• Bắn FCM báo nhà hàng có đơn mới" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1225" y="630" width="340" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_e17" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc03_v4" target="arc03_v5" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_e18" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc03_v5" target="arc03_v6" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_e19" value="HTTPS + Bearer" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" parent="1" source="arc03_v6" target="arc03_v8" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_e20" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc03_v8" target="arc03_v9" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_e21" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" parent="1" source="arc03_v8" target="arc03_v11" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_e22" value="Tra cứu ứng viên" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc03_v9" target="arc03_v10" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_e23" value="&amp;nbsp;Báo giá" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc03_v9" target="arc03_v11" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc03_e24" value="Prompt + Catalog rút gọn" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" parent="1" source="arc03_v10" target="arc03_v14" edge="1">
+          <mxGeometry x="-0.1769" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1140" y="523" />
+              <mxPoint x="1140" y="216" />
+            </Array>
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc03_e25" value="SELECT món còn bán" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0.145;entryY=1;entryDx=0;entryDy=-4.06;entryPerimeter=0;exitX=0.75;exitY=1;exitDx=0;exitDy=0;" parent="1" source="arc03_v10" target="arc03_v15" edge="1">
+          <mxGeometry x="0.2179" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="679" y="610" />
+              <mxPoint x="1274" y="610" />
+            </Array>
+            <mxPoint x="1" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc03_e26" value="Draft / Quote / TX Orders" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;exitX=1;exitY=0.5;exitDx=0;exitDy=0;" parent="1" source="arc03_v11" target="arc03_v15" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1160" y="320" as="sourcePoint" />
+            <Array as="points">
+              <mxPoint x="1395" y="329" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc03_e27" value="Sau xác nhận đơn" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0;entryY=0.5;entryDx=0;entryDy=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;" parent="1" source="arc03_v11" target="arc03_v16" edge="1">
+          <mxGeometry x="0.3614" y="-1" relative="1" as="geometry">
+            <mxPoint x="1" as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="arc04" name="ARC-04 Thanh toán PayOS &amp; Webhook">
+    <mxGraphModel dx="1303" dy="783" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1520" pageHeight="760" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="arc04_v2" value="&lt;span style=&quot;font-weight: bold; color: rgb(0, 0, 0);&quot;&gt;ARC-04: Biểu đồ kiến trúc thanh toán PayOS và xử lý webhook trên backend FoodHub&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-weight: normal; color: rgb(51, 51, 51);&quot;&gt;Tách biệt luồng tạo liên kết có xác thực Firebase với luồng Webhook công khai xác minh chữ ký HMAC-SHA256&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=13;" parent="1" vertex="1">
+          <mxGeometry x="30" y="20" width="1460" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_v3" value="1. Ứng dụng Android (Khách hàng)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="20" y="94" width="360" height="600" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_v4" value="CartScreen / MealAdvisor UI&#xa;• Tạo đơn online (status=&#39;pending_payment&#39;)&#xa;• Gọi POST /api/payments/create-link" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="154" width="290" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_v5" value="Chrome Custom Tabs&#xa;• Mở trang QR thanh toán PayOS&#xa;• Deep link trả về: dacs3://payment_callback" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="324" width="290" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_v6" value="OrderDetail / Polling&#xa;• Không tự tin vào deep link return&#xa;• Polling GET /api/orders/{id} xác nhận &#39;paid&#39;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="55" y="514" width="290" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_v7" value="2. Backend PHP — Alwaysdata" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="450" y="94" width="480" height="600" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_v8" value="POST /api/payments/create-link&#xa;• Xác thực Firebase Token &amp;amp; quyền chủ đơn&#xa;• Đọc total_amount trực tiếp từ DB (không lấy từ client)&#xa;• Ký HMAC-SHA256 bằng PayOS Checksum Key" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="475" y="149" width="430" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_v9" value="POST /api/payos/webhook (Không dùng Bearer)&#xa;• Xác minh chữ ký HMAC-SHA256 từ payload&#xa;• Tính payload_hash SHA-256 chống xử lý lặp&#xa;• Đối chiếu payos_order_code &amp;amp; số tiền thực nhận" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="475" y="324" width="430" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_v10" value="Order State Updater &amp;amp; FCM Pusher&#xa;• UPDATE payments=&#39;paid&#39;, orders.payment_status=&#39;paid&#39;&#xa;• Chuyển orders.status: pending_payment -&amp;gt; pending&#xa;• Gửi FCM báo Khách &amp;amp; Nhà hàng" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="475" y="504" width="430" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_v11" value="3. PayOS &amp;amp; TiDB Cloud" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="1000" y="94" width="470" height="600" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_v12" value="Cổng thanh toán PayOS (API v2)&#xa;• Phát hành mã QR VietQR &amp;amp; checkoutUrl&#xa;• Tiếp nhận giao dịch ngân hàng&#xa;• Gửi Webhook tới Alwaysdata HTTPS" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1030" y="154" width="410" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_v13" value="TiDB Cloud (food_delivery_app)&#xa;• orders (payment_status, status)&#xa;• payments (payos_order_code, checkout_url)&#xa;• payment_webhook_events (payload_hash, status)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="1030" y="359" width="410" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_v14" value="Private Secrets (/home/chinh/private/foodhub)&#xa;• PAYOS_CLIENT_ID, PAYOS_API_KEY&#xa;• PAYOS_CHECKSUM_KEY (ngoài web root)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=0;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1030" y="559" width="410" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_e15" value="1. Yêu cầu tạo link" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc04_v4" target="arc04_v8" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_e16" value="2. Ký &amp;amp; tạo Payment Link" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0;entryY=0.25;entryDx=0;entryDy=0;" parent="1" source="arc04_v8" target="arc04_v12" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="990" y="130" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="690" y="130" />
+              <mxPoint x="968" y="130" />
+              <mxPoint x="968" y="180" />
+              <mxPoint x="980" y="180" />
+              <mxPoint x="980" y="186" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc04_e17" value="3. Trả checkoutUrl" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.25;exitY=1;exitDx=0;exitDy=0;" parent="1" source="arc04_v8" target="arc04_v5" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="582" y="290" />
+              <mxPoint x="210" y="290" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc04_e18" value="4. Khách thanh toán QR" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=1;entryDx=0;entryDy=0;" parent="1" source="arc04_v5" target="arc04_v12" edge="1">
+          <mxGeometry x="0.3475" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="210" y="460" />
+              <mxPoint x="990" y="460" />
+              <mxPoint x="990" y="320" />
+              <mxPoint x="1132" y="320" />
+            </Array>
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc04_e19" value="5. POST /api/payos/webhook" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=1;entryY=0.25;entryDx=0;entryDy=0;" parent="1" source="arc04_v12" target="arc04_v9" edge="1">
+          <mxGeometry x="0.0844" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="950" y="219" />
+              <mxPoint x="950" y="354" />
+            </Array>
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc04_e20" value="6. Hợp lệ" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc04_v9" target="arc04_v10" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc04_e21" value="7. Transaction cập nhật DB" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0.5;entryY=1;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="arc04_v10" target="arc04_v13" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1235" y="540" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc04_e22" value="8. Polling trạng&lt;div&gt;&amp;nbsp;thái&amp;nbsp;&lt;span style=&quot;background-color: light-dark(rgb(255, 255, 255), rgb(18, 18, 18)); color: light-dark(rgb(0, 0, 0), rgb(237, 237, 237));&quot;&gt;đơn&lt;/span&gt;&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;dashPattern=6 4;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc04_v6" target="arc04_v10" edge="1">
+          <mxGeometry x="-0.125" relative="1" as="geometry">
+            <mxPoint x="-1" as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="arc05" name="ARC-05 Theo dõi giao hàng &amp; Bản đồ">
+    <mxGraphModel dx="1226" dy="736" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1540" pageHeight="760" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="arc05_v2" value="&lt;span style=&quot;font-weight: bold; color: rgb(0, 0, 0);&quot;&gt;ARC-05: Biểu đồ kiến trúc theo dõi giao hàng với Firebase Realtime Database và bản đồ MapLibre&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-weight: normal; color: rgb(51, 51, 51);&quot;&gt;Tọa độ trực tiếp qua RTDB (tracking/{orderId}), nền bản đồ MapLibre + OpenFreeMap, dẫn đường OSRM và địa chỉ Photon/Geocoder&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=13;" parent="1" vertex="1">
+          <mxGeometry x="30" y="20" width="1480" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v3" value="1. Ứng dụng Shipper (Android)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="40" y="94" width="360" height="590" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v4" value="FusedLocationProvider (GPS)&#xa;• Thu thập (lat, lng, bearing) theo chu kỳ&#xa;• Chỉ gửi khi đang nhận/giao đơn" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="154" width="310" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v5" value="ShipperViewModel &amp;amp; MapLibre View&#xa;• Vẽ lộ trình đến quán -&amp;gt; đến khách&#xa;• Khóa cuộn trang khi chạm bản đồ&#xa;• Nút định vị bật camera tự bám" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="50" y="304" width="310" height="125" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v6" value="Cập nhật trạng thái qua REST API&#xa;• POST /deliveries/{id}/accept&#xa;• PATCH /orders/{id} (shipping/completed)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="494" width="310" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v7" value="2. Dịch vụ Realtime, Bản đồ &amp;amp; Backend" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="475" y="94" width="540" height="590" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v8" value="Firebase Realtime Database&#xa;• Node: tracking/{orderId} (lat, lng, ts)&#xa;• Node: presence/{uid} (online/offline)&#xa;• Đồng bộ độ trễ thấp (không thay thế TiDB)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="505" y="149" width="480" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v9" value="OpenFreeMap (Liberty Style) + OSRM&#xa;• Cung cấp Vector Tiles miễn phí cho MapLibre&#xa;• OSRM tính tuyến đường thực tế &amp;amp; thời gian di chuyển" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="505" y="319" width="480" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v10" value="Android Geocoder + Photon API&#xa;• Gợi ý địa chỉ (AddressLocationPicker)&#xa;• Reverse geocoding khi kéo ghim bản đồ" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="505" y="469" width="480" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v11" value="API FoodHub &amp;amp; TiDB Cloud&#xa;• Lưu tọa độ snapshot quán (stores) &amp;amp; đơn (orders)&#xa;• Lưu mốc thời gian deliveries (picked_up_at, delivered_at)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="505" y="579" width="480" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v12" value="3. Ứng dụng Khách hàng (Android)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="1090" y="94" width="400" height="590" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v13" value="OrderTrackingScreen (MapLibre Native)&#xa;• Lắng nghe ValueEventListener tại tracking/{orderId}&#xa;• Di chuyển marker Shipper mượt theo thời gian thực" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1115" y="154" width="350" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v14" value="DeliveryEstimate &amp;amp; AddressPicker&#xa;• Tính khoảng cách Haversine (km)&#xa;• Ước tính ETA &amp;amp; phí ship theo km" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1115" y="344" width="350" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_v15" value="Theo dõi tiến độ đơn hàng&#xa;• Hiển thị các mốc: pending -&amp;gt; processing -&amp;gt;&#xa;  accepted -&amp;gt; shipping -&amp;gt; completed" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1115" y="509" width="350" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_e16" value="Ghi lat/lng&amp;nbsp;&lt;div&gt;realtime&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc05_v4" target="arc05_v8" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_e17" value="Push tọa độ&lt;div&gt;&amp;nbsp;realtime&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc05_v8" target="arc05_v13" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_e18" value="Tiles &amp;amp;&lt;div&gt;&amp;nbsp;OSRM Route&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc05_v5" target="arc05_v9" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc05_e19" value="Vector Tiles" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;" parent="1" source="arc05_v13" target="arc05_v9" edge="1">
+          <mxGeometry x="-0.1227" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1290" y="290" />
+              <mxPoint x="745" y="290" />
+            </Array>
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc05_e20" value="Tìm &amp;amp; dịch địa chỉ" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc05_v14" target="arc05_v10" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1050" y="397" />
+              <mxPoint x="1050" y="514" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc05_e21" value="Cập nhật mốc&amp;nbsp;&lt;div&gt;giao hàng&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc05_v6" target="arc05_v11" edge="1">
+          <mxGeometry x="-0.0017" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc05_e22" value="Đọc trạng thái đơn" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;dashPattern=6 4;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc05_v15" target="arc05_v11" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="arc06" name="ARC-06 Nhắn tin, Cloudinary &amp; FCM">
+    <mxGraphModel dx="1226" dy="736" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1540" pageHeight="760" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="arc06_v2" value="&lt;span style=&quot;font-weight: bold; color: rgb(0, 0, 0);&quot;&gt;ARC-06: Biểu đồ kiến trúc nhắn tin, lưu ảnh Cloudinary và gửi thông báo qua Firebase Cloud Messaging&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-weight: normal; color: rgb(51, 51, 51);&quot;&gt;Ảnh lưu Cloudinary -&amp;gt; Nội dung lưu TiDB -&amp;gt; Trạng thái typing/online qua RTDB -&amp;gt; Đẩy thông báo qua FCM HTTP v1&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=13;" parent="1" vertex="1">
+          <mxGeometry x="30" y="20" width="1480" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v3" value="1. Thiết bị Người gửi (Android)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="40" y="94" width="350" height="616" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v4" value="ChatScreen &amp;amp; ChatViewModel&#xa;• Soạn tin văn bản hoặc chọn ảnh&#xa;• Gửi typing state lên RTDB" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="154" width="300" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v5" value="Cloudinary Android SDK&#xa;• Tải ảnh trực tiếp từ thiết bị&#xa;• Nhận lại secure_url ảnh CDN" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="319" width="300" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v6" value="FoodHubApi Client&#xa;• POST /api/conversations/{id}/messages&#xa;• Gửi {content, imageUrl, messageType}" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="65" y="489" width="300" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v7" value="2. Hạ tầng Lưu trữ, API &amp;amp; Thông báo" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="465" y="94" width="570" height="616" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v8" value="Cloudinary CDN (dhscw17vq)&#xa;• Lưu trữ vĩnh viễn ảnh chat, ảnh món, ảnh quán" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="495" y="149" width="510" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v9" value="Firebase Realtime Database (Dữ liệu tạm)&#xa;• chat/{conversationId}/typing/{uid} • presence/{uid}" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="495" y="249" width="510" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v10" value="Backend PHP API (Alwaysdata)&#xa;• Kiểm tra quyền thành viên conversation_participants&#xa;• Lưu tin nhắn &amp;amp; thông báo vào TiDB Cloud&#xa;• Lấy OAuth Access Token từ Service Account JSON" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="495" y="354" width="510" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v11" value="TiDB Cloud (food_delivery_app)&#xa;• conversations • conversation_participants • messages&#xa;• notifications • user_device_tokens (fcm_token)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="495" y="570" width="265" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v12" value="Firebase Cloud Messaging&#xa;(FCM HTTP v1 API)&#xa;• Gửi Push tới từng thiết bị&#xa;  theo fcm_token đã đăng ký" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="785" y="500" width="220" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v13" value="3. Thiết bị Người nhận (Android)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.2;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;" parent="1" vertex="1">
+          <mxGeometry x="1110" y="94" width="410" height="616" as="geometry" />
+        </mxCell>
+        <mxCell id="JnhuSkQKoDYxkvPQfjD8-1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=13;" edge="1" parent="1" source="arc06_v14" target="arc06_v15">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v14" value="FoodHubMessagingService (FCM)&#xa;• Nhận Push Notification kể cả nền&#xa;• Đồng bộ token mới trong onNewToken()" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1135" y="149" width="330" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v15" value="ChatScreen (Polling ~2s/3s + Coil)&#xa;• Tải tin nhắn mới &amp;amp; đánh dấu đã đọc&#xa;• Hiển thị ảnh trực tiếp từ Cloudinary&#xa;• Hiển thị trạng thái &#39;Đang nhập...&#39; từ RTDB" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1135" y="341.5" width="330" height="135" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_v16" value="Hộp thư Thông báo (Notifications)&#xa;• Đọc lịch sử thông báo từ TiDB" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontStyle=1;fontColor=#000000;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1135" y="539" width="330" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_e17" value="Chọn ảnh" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc06_v4" target="arc06_v5" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_e18" value="Upload ảnh" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc06_v5" target="arc06_v8" edge="1">
+          <mxGeometry x="0.4314" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="440" y="369" />
+              <mxPoint x="440" y="186" />
+            </Array>
+            <mxPoint y="-1" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc06_e19" value="Ghi typing/presence" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.75;exitY=1;exitDx=0;exitDy=0;" parent="1" source="arc06_v4" target="arc06_v9" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_e20" value="POST /messages" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" parent="1" source="arc06_v6" target="arc06_v10" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_e21" value="INSERT &amp;amp; SELECT token" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.259;exitY=1.081;exitDx=0;exitDy=0;exitPerimeter=0;" parent="1" source="arc06_v10" target="arc06_v11" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_e22" value="Gửi HTTP v1 Push" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc06_v10" target="arc06_v12" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_e23" value="Push Notification" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" parent="1" source="arc06_v12" target="arc06_v14" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1070" y="565" />
+              <mxPoint x="1070" y="510" />
+              <mxPoint x="1500" y="510" />
+              <mxPoint x="1500" y="204" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc06_e24" value="Tải ảnh (Coil)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;dashPattern=6 4;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0.25;entryY=0;entryDx=0;entryDy=0;" parent="1" source="arc06_v8" target="arc06_v15" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1080" y="186" />
+              <mxPoint x="1080" y="280" />
+              <mxPoint x="1218" y="280" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc06_e25" value="Realtime typing" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;dashPattern=6 4;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;entryX=0;entryY=0.25;entryDx=0;entryDy=0;" parent="1" source="arc06_v9" target="arc06_v15" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1080" y="310" />
+              <mxPoint x="1080" y="375" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arc06_e26" value="GET /messages&lt;div&gt;&amp;nbsp;(polling)&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;startFill=1;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;" parent="1" source="arc06_v10" target="arc06_v15" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arc06_e27" value="Lịch sử hộp thư" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;dashPattern=6 4;endArrow=classic;endFill=1;strokeColor=#000000;strokeWidth=1.1;fontFamily=Helvetica;fontSize=13;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0;exitDx=0;exitDy=90.5;exitPerimeter=0;" parent="1" source="arc06_v11" target="arc06_v16" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1300" y="660" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -92,6 +92,10 @@ Groq là nền tảng điện toán suy luận siêu tốc (LPU Inference Engine
 - Các câu hỏi chưa được giải quyết được lưu với tiền tố `[Phản hồi AI · chờ nhân viên duyệt]` để Admin rà soát.
 - **Nguyên tắc an toàn**: Không tự động nạp dữ liệu từ tin nhắn của khách vào tập tri thức để tránh tấn công Prompt Injection và thông tin sai lệch.
 
+### Yếu tố 11: Nhận diện câu hỏi "Ngoài phạm vi cho phép" & Từ chối thân thiện
+- Với các câu hỏi nằm ngoài lĩnh vực FoodHub (giải bài tập toán/lý/hóa, viết code lập trình, giá vàng/chứng khoán/tiền số, kết quả bóng đá/xổ số, đặt vé máy bay/khách sạn/xe ôm chở người, bói toán, kê đơn thuốc...) hoặc tin nhắn gõ nhầm vô nghĩa (`asdfgh...`, ký tự lạ), hệ thống chủ động nhận diện qua `FoodHubKnowledgeBase::detectOutOfScope()`, phân loại LLM `out_of_scope` và bộ lọc tín hiệu thực đơn `MenuKnowledge::hasFoodOrMenuSignal()`.
+- AI phản hồi lịch sự, ấm áp bằng tiếng Việt tự nhiên có nêu rõ **"ngoài phạm vi cho phép"** của FoodHub AI (kèm guardrail bắt buộc giữ ranh giới này, không giải đáp kiến thức ngoài lề), đồng thời gợi ý khéo léo những việc FoodHub AI sẵn sàng hỗ trợ theo đúng vai trò người dùng (`customer`, `seller`, `driver`, `admin`).
+
 ---
 
 ## 3. Master System Prompt Cho Groq
@@ -116,11 +120,17 @@ CÁC NGUYÊN TẮC BẮT BUỘC:
 
 ---
 
-## 4. Hướng dẫn Fine-Tune mô hình (Tùy chọn nâng cao)
+## 4. Phân biệt rõ: Bộ mẫu tham chiếu JSONL, Bộ kiểm thử đánh giá và Fine-Tuning trọng số (LoRA)
 
-Nếu người dùng muốn huấn luyện thêm trọng số riêng (LoRA fine-tuning) cho các mô hình mã nguồn mở như **Llama 3.3 70B** hoặc **Llama 3.1 8B** rồi triển khai qua Groq hoặc vLLM:
+> [!IMPORTANT]
+> **Không nhầm lẫn giữa cập nhật dữ liệu tham chiếu/luật hội thoại với việc huấn luyện lại trọng số mô hình (model weight fine-tuning):**
+> 1. **Bộ mẫu hội thoại chuẩn (`docs/AI_TRAINING_DATASET.jsonl` — 500 mẫu)**: Là tập dữ liệu mẫu (reference / supervised dataset) định dạng chuẩn OpenAI/Groq Chat JSONL. Việc thêm/sửa tệp JSONL này trong repo **không tự động thay đổi trọng số** của các mô hình đang chạy trên Groq (`openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `llama-3.1-8b-instant`).
+> 2. **Cơ chế nâng cao độ hiểu đang chạy thực tế trên Backend (`backenddd/ai/`)**: Độ chính xác runtime đến từ bộ chuẩn hóa tiếng Việt/phương ngữ/viết tắt (`FoodHubKnowledgeBase.php`), phân tích ngữ cảnh hội thoại đa lượt (`ConversationContext.php`), truy hồi dữ liệu thật TiDB (`FoodHubSupport.php`, `MenuKnowledge.php`, `AiOrderDraftService.php`), System Prompt và các chốt chặn chống ảo giác (`MealAdvisor.php`).
+> 3. **Tách biệt tập mẫu huấn luyện và bộ kiểm thử đánh giá (`Evaluation Set`)**: Các bộ test tự động trong `backenddd/tests/*_test.php` kiểm chứng hành vi runtime độc lập bằng kịch bản hội thoại & dữ liệu giả lập SQLite riêng, không lấy nguyên câu trả lời tĩnh từ `AI_TRAINING_DATASET.jsonl` để tự chấm điểm giả tạo.
 
-1. **Bộ dữ liệu chuẩn bị**: Đã được tạo sẵn tại `docs/AI_TRAINING_DATASET.jsonl` theo chuẩn OpenAI / Groq Chat Format.
+Nếu muốn huấn luyện trọng số riêng (LoRA fine-tuning) cho mô hình mã nguồn mở (**Llama 3.3 70B** / **Llama 3.1 8B**) trên hạ tầng GPU riêng rồi triển khai qua vLLM hoặc endpoint hỗ trợ LoRA:
+
+1. **Bộ dữ liệu chuẩn bị**: Đã được tạo sẵn **500 mẫu hội thoại độc lập (single-turn & multi-turn)** tại `docs/AI_TRAINING_DATASET.jsonl` theo chuẩn OpenAI / Groq Chat Format (bao phủ 45 chủ đề tri thức vận hành, phương ngữ Bắc–Trung–Nam/teencode, AI Ordering Agent v2, đa vai trò Khách hàng/Nhà hàng/Shipper/Admin và các kịch bản từ chối thân thiện "ngoài phạm vi cho phép").
 2. **Quy trình fine-tuning với Unsloth / Hugging Face**:
    - Sử dụng thư viện `unsloth` trên GPU (Google Colab hoặc RunPod/A100):
    ```python

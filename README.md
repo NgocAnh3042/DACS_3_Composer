@@ -15,8 +15,9 @@ Trong Android Studio, chọn `localDebug` để gọi API PHP local qua ngrok ho
 | [Bàn giao phiên làm việc](docs/SESSION_HANDOFF.md) | Đọc đầu tiên ở phiên sau; trạng thái, kiểm tra đã làm, phần còn thiếu |
 | [Kiến trúc và công nghệ](docs/ARCHITECTURE.md) | Các thành phần, thư viện, mã nguồn và vai trò dịch vụ |
 | [Luồng xử lý](docs/WORKFLOWS.md) | Đăng nhập, đặt hàng, thanh toán, giao hàng, địa chỉ, ảnh và chat |
-| [Database](docs/DATABASE.md) | 32 bảng, quan hệ, quy ước ID và các trường nghiệp vụ quan trọng |
+| [Database](docs/DATABASE.md) | Schema chuẩn, các bảng đối soát tài chính/đánh giá món và quy ước ID |
 | [API](docs/API.md) | Endpoint hiện có, dữ liệu trả về, xác thực và phạm vi quyền |
+| [Mô hình tài chính & đối soát](docs/FINANCIAL_MODEL.md) | Công thức doanh thu phí FoodHub, lãi đóng góp, đối soát nhà hàng/shipper và phiên bản chính sách phí |
 | [Chạy local và xử lý lỗi](docs/LOCAL_SETUP.md) | Android Studio, Alwaysdata, TiDB, Firebase, PayOS, kiểm tra |
 | [Triển khai Alwaysdata](docs/ALWAYSDATA.md) | Hosting đang dùng, cách triển khai, cấu hình và kiểm tra |
 | [Tư vấn món bằng Gemini](docs/AI_MEAL_ADVISOR.md) | Giai đoạn 1, cấu hình khóa riêng, API và triển khai |
