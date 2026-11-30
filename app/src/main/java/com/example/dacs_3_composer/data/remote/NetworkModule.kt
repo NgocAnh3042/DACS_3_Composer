@@ -2,8 +2,11 @@ package com.example.dacs_3_composer.data.remote
 
 import android.util.Log
 import com.example.dacs_3_composer.BuildConfig
+import com.example.dacs_3_composer.MainApplication
 import com.google.gson.Gson
+import okhttp3.Cache
 import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -14,23 +17,30 @@ import java.util.concurrent.TimeUnit
 
 /** Central construction point for the FoodHub API HTTP and Retrofit clients. */
 object RemoteNetworkFactory {
-    fun createOkHttpClient(authInterceptor: Interceptor): OkHttpClient =
-        OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-            // Ask API caches to revalidate each response; durable stale data is kept separately
-            // in the account-scoped SQLite repository cache. OkHttp negotiates gzip and HTTP/2
-            // automatically when the server supports them.
-            .addInterceptor { chain ->
-                chain.proceed(chain.request().newBuilder().header("Cache-Control", "no-cache").build())
-            }
+    fun createOkHttpClient(authInterceptor: Interceptor): OkHttpClient {
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 40
+            maxRequestsPerHost = 16
+        }
+        val httpCache = runCatching {
+            val dir = MainApplication.instance.cacheDir.resolve("foodhub_http_cache")
+            Cache(dir, 16L * 1024 * 1024)
+        }.getOrNull()
+
+        return OkHttpClient.Builder()
+            .dispatcher(dispatcher)
+            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+            .apply { if (httpCache != null) cache(httpCache) }
+            .retryOnConnectionFailure(true)
             .addInterceptor(authInterceptor)
             .apply {
                 if (BuildConfig.DEBUG) addInterceptor(SafeNetworkLoggingInterceptor)
             }
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .writeTimeout(25, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
             .build()
+    }
 
     fun createRetrofit(baseUrl: String, client: OkHttpClient, gson: Gson): Retrofit {
         require(baseUrl.endsWith('/')) { "Retrofit base URL must end with '/'" }

@@ -83,6 +83,9 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 // Compile against the versions packaged in each APK, including debug-only Compose dependencies.

@@ -2,6 +2,7 @@ package com.example.dacs_3_composer
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -40,9 +41,23 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        val orderId = intent?.getStringExtra(FirebasePushService.EXTRA_ORDER_ID)
+        val type = intent?.getStringExtra(FirebasePushService.EXTRA_NOTIFICATION_TYPE)
+        if (!orderId.isNullOrBlank()) {
+            FirebasePushService.dispatchOrderDeepLink(orderId, type)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleNotificationIntent(intent)
 
         setContent {
             DACS_3_ComposerTheme {

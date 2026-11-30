@@ -22,11 +22,22 @@ class MainApplication : Application() {
         super.onCreate()
         instance = this
 
+        val imageOkHttp = OkHttpClient.Builder()
+            .dispatcher(okhttp3.Dispatcher().apply {
+                maxRequests = 32
+                maxRequestsPerHost = 12
+            })
+            .connectionPool(okhttp3.ConnectionPool(12, 5, java.util.concurrent.TimeUnit.MINUTES))
+            .build()
+
         Coil.setImageLoader(
             ImageLoader.Builder(this)
+                .okHttpClient(imageOkHttp)
+                .allowRgb565(true)
+                .respectCacheHeaders(false)
                 .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
-                .diskCache { DiskCache.Builder().directory(cacheDir.resolve("foodhub_images")).maxSizeBytes(64L * 1024 * 1024).build() }
-                .crossfade(true)
+                .diskCache { DiskCache.Builder().directory(cacheDir.resolve("foodhub_images")).maxSizeBytes(96L * 1024 * 1024).build() }
+                .crossfade(120)
                 .build()
         )
 
