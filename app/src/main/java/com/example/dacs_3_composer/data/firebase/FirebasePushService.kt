@@ -96,7 +96,7 @@ class FirebasePushService : FirebaseMessagingService() {
 
         val defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val builder = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_foodhub)
             .setColor(ContextCompat.getColor(this, R.color.foodhub_blue))
             .setContentTitle(title)
             .setContentText(body)

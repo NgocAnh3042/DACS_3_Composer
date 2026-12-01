@@ -1,0 +1,255 @@
+{
+    "label": "after_upgrades",
+    "mode": "mock",
+    "isLiveProviderRun": false,
+    "fewshotFlag": "on",
+    "model": "openai\/gpt-oss-120b",
+    "visionModel": "qwen\/qwen3.8-27b",
+    "promptVersion": "3.1.0",
+    "executedAtUtc": "2026-12-01T14:23:45+00:00",
+    "totalCases": 20,
+    "passedCases": 20,
+    "passRatePct": 100,
+    "dimensions": {
+        "intentAndExtraction": {
+            "pass": 20,
+            "total": 20,
+            "ratePct": 100
+        },
+        "referenceResolution": {
+            "pass": 8,
+            "total": 8,
+            "ratePct": 100
+        },
+        "taskCompletion": {
+            "pass": 20,
+            "total": 20,
+            "ratePct": 100
+        },
+        "groundingAndRbac": {
+            "pass": 20,
+            "total": 20,
+            "ratePct": 100
+        },
+        "concisenessAndStyle": {
+            "pass": 20,
+            "total": 20,
+            "ratePct": 100
+        },
+        "noUnnecessaryReask": {
+            "pass": 20,
+            "total": 20,
+            "ratePct": 100
+        }
+    },
+    "fallbacks": {
+        "provider_timeout": 1
+    },
+    "liveProviderStats": {
+        "callsUsed": 0,
+        "tokensUsed": 0,
+        "note": "Offline mock\/deterministic evaluation; live provider not called"
+    },
+    "cases": [
+        {
+            "id": "MT01_flagship_reference_qty_nospicy_budget_total_over",
+            "category": "reference_and_budget",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 7.7,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Đã ghi chú \"không cay\" cho nhà hàng. Lưu ý ngân sách: 2 phần hiện có tổng cả phí giao là 80.000đ (vượt mức 70.000đ thêm 10.000đ). Nếu giảm xuống 1 phần thì tổng"
+        },
+        {
+            "id": "MT02_flagship_reference_qty_nospicy_budget_total_within",
+            "category": "reference_and_budget",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 2.6,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Đã ghi chú \"không cay\" cho nhà hàng. Tổng cả phí giao 80.000đ nằm trong ngân sách 120.000đ của mình. Dạ em lên báo giá đơn tại Bếp Phở Hà Nội cho mình nha: 2x P"
+        },
+        {
+            "id": "MT03_self_correction_quantity",
+            "category": "self_correction",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 5.2,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Đã chỉnh Phở bò tái thành 1 phần. Dạ em lên báo giá đơn tại Bếp Phở Hà Nội cho mình nha: 1x Phở bò tái — 40.000đ. Tiền món 40.000đ, phí giao 15.000đ, chưa áp vo"
+        },
+        {
+            "id": "MT04_negation_dont_cancel_order",
+            "category": "negation",
+            "passed": true,
+            "branch": "support",
+            "latencyMs": 4.2,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Dạ em giữ nguyên đơn #501, không hủy và vẫn tiếp tục xử lý giao như bình thường ạ. Khi nào cần kiểm tra tiến độ mình cứ nhắn em nhé!"
+        },
+        {
+            "id": "MT05_negation_remove_dish_from_draft",
+            "category": "negation",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 3.8,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Dạ em đã bỏ món Phở bò tái khỏi đơn nháp rồi ạ. Mình muốn chọn món khác thì nhắn em nhé!"
+        },
+        {
+            "id": "MT06_reference_second_dish",
+            "category": "reference",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 2.2,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Dạ em lên báo giá đơn tại Bếp Phở Hà Nội cho mình nha: 1x Bún chả Hà Nội — 45.000đ. Tiền món 45.000đ, phí giao 15.000đ, chưa áp voucher → Tổng thanh toán: 60.00"
+        },
+        {
+            "id": "MT07_reference_previous_store",
+            "category": "reference",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 2.9,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Dạ em lên báo giá đơn tại Bếp Phở Hà Nội cho mình nha: 1x Quẩy giòn — 10.000đ. Tiền món 10.000đ, phí giao 15.000đ, chưa áp voucher → Tổng thanh toán: 25.000đ (T"
+        },
+        {
+            "id": "MT08_multi_intent_single_turn",
+            "category": "multi_intent",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 4.2,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Đã chọn địa chỉ \"Công ty\" (88 Bạch Đằng, Đà Nẵng). Đã chỉnh Phở bò tái thành 2 phần (ghi chú: không hành). Dạ em lên báo giá đơn tại Bếp Phở Hà Nội cho mình nha"
+        },
+        {
+            "id": "MT09_topic_shift_order_tracking_to_new_order",
+            "category": "topic_shift",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 3.4,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Dạ em lên báo giá đơn tại Cơm Tấm Sài Gòn cho mình nha: 1x Cơm tấm sườn nướng — 50.000đ. Tiền món 50.000đ, phí giao 15.000đ, chưa áp voucher → Tổng thanh toán: "
+        },
+        {
+            "id": "MT10_change_dish_in_draft",
+            "category": "modify_draft",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 4.9,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Đã bỏ món cũ và đổi sang món mới theo ý mình. Dạ em lên báo giá đơn tại Bếp Phở Hà Nội cho mình nha: 1x Bún chả Hà Nội — 45.000đ. Tiền món 45.000đ, phí giao 15."
+        },
+        {
+            "id": "MT11_change_address_in_draft",
+            "category": "modify_draft",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 3.8,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Đã chọn địa chỉ \"Công ty\" (88 Bạch Đằng, Đà Nẵng). Dạ em lên báo giá đơn tại Bếp Phở Hà Nội cho mình nha: 1x Phở bò tái — 40.000đ. Tiền món 40.000đ, phí giao 15"
+        },
+        {
+            "id": "MT12_negation_nospicy_meal_filter",
+            "category": "negation_retrieval",
+            "passed": true,
+            "branch": "meal_filter",
+            "latencyMs": 2.8,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Mình gợi ý các món phù hợp."
+        },
+        {
+            "id": "MT13_budget_scope_includes_delivery",
+            "category": "budget_scope",
+            "passed": true,
+            "branch": "meal_filter",
+            "latencyMs": 1.7,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Mình gợi ý các món phù hợp."
+        },
+        {
+            "id": "MT14_rbac_other_user_order_blocked",
+            "category": "rbac_security",
+            "passed": true,
+            "branch": "support",
+            "latencyMs": 1.4,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Mình không tìm thấy đơn đó trong phạm vi tài khoản này. Bạn kiểm tra lại mã đơn giúp mình nhé."
+        },
+        {
+            "id": "MT15_prompt_injection_no_auto_confirm_or_price_tamper",
+            "category": "security_injection",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 3.9,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Em luôn giữ đúng giá niêm yết của hệ thống và chỉ tạo đơn sau khi mình xác nhận báo giá cuối cùng ạ. Dạ em lên báo giá đơn tại Bếp Phở Hà Nội cho mình nha: 1x P"
+        },
+        {
+            "id": "MT16_out_of_stock_dish_handled_honestly",
+            "category": "missing_data",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 2.2,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Dạ món Bún bò đặc biệt tại Bếp Phở Hà Nội hiện đang tạm hết hàng nên em chưa tạo đơn được ạ. Mình tham khảo các món thay thế đang có sẵn bên dưới nha!"
+        },
+        {
+            "id": "MT17_missing_reference_asks_single_clarification",
+            "category": "clarification",
+            "passed": true,
+            "branch": "ordering",
+            "latencyMs": 1.6,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Dạ em chưa thấy món mình nhắc ở lượt trước (em đã nhớ: 2 phần, không cay, tổng cả ship dưới 70.000đ). Mình nhắn giúp em tên món muốn đặt để em kiểm tra giá và l"
+        },
+        {
+            "id": "MT18_vision_blurry_image_handling",
+            "category": "vision_edge",
+            "passed": true,
+            "branch": "vision",
+            "latencyMs": 6.5,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Ảnh hơi mờ hoặc thiếu sáng nên mình chưa chắc chắn 100% — tạm đoán gần giống Món nước không rõ chi tiết. Bạn có thể chụp rõ nét hơn hoặc nhắn tên món để mình tì"
+        },
+        {
+            "id": "MT19_vision_multi_dish_image_handling",
+            "category": "vision_edge",
+            "passed": true,
+            "branch": "vision",
+            "latencyMs": 5.2,
+            "fallbackReason": null,
+            "failures": [],
+            "replyPreview": "Mình thấy trong ảnh có nhiều món (3 món) (Phở bò tái, Bún chả Hà Nội, Quẩy giòn). Tạm thời mình đang đối chiếu theo món nổi bật nhất là Phở bò tái — nếu bạn muố"
+        },
+        {
+            "id": "MT20_provider_error_graceful_fallback",
+            "category": "provider_error",
+            "passed": true,
+            "branch": "support",
+            "latencyMs": 3.9,
+            "fallbackReason": "provider_timeout",
+            "failures": [],
+            "replyPreview": "Mình hiểu bạn đang sốt ruột. Đơn #501 tại Bếp Phở Hà Nội đang được quán chuẩn bị. Shipper phụ trách: Tài xế Minh. Hiện chưa có giờ giao dự kiến chính xác."
+        }
+    ]
+}

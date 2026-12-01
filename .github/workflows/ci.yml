@@ -37,6 +37,8 @@ jobs:
           php backenddd/tests/foodhub_finance_and_dish_review_test.php
           php backenddd/tests/foodhub_phase1_features_test.php
           php backenddd/tests/foodhub_phase2_features_test.php
+          php backenddd/tests/foodhub_vision_ai_test.php
+          php backenddd/tests/foodhub_ai_optimization_test.php
 
   android-build-and-test:
     name: Android Unit Tests & Debug/Release R8 Build

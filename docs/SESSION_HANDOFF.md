@@ -2,6 +2,46 @@
 
 Cập nhật **01/12/2026**, múi giờ làm việc Asia/Bangkok (`+07:00`). Đọc trước khi tiếp tục dự án.
 
+## Tối ưu Hệ thống AI FoodHub (Giai đoạn 1–7: Audit • Baseline • Dynamic Few-Shot • Đa lượt • Vision Honesty • Telemetry) — 01/12/2026
+
+- **Trạng thái triển khai**: ✅ **Đã đồng bộ live lên Alwaysdata ngày 01/12/2026** bằng `backenddd/deploy/deploy-ai-optimization.py` (sao lưu tại `/home/chinh/private/foodhub/backups/ai-opt-20261201-152356`, giữ nguyên `config.local.php` và TiDB Cloud `food_delivery_app`; SHA-256 & `php -l` đạt 100% trên cả 11 tệp gồm 9 tệp `ai/*.php` + `ai/datasets/dev_fewshot_pool.jsonl` + `ai/datasets/.htaccess`; chặn HTTP `403` cho `dev_fewshot_pool.jsonl`; `GET /api/` `200 OK`, `GET /api/ai/metrics` `200 OK` với `promptVersion: 3.1.0`, `dynamicFewShotEnabled: true`; `POST /api/ai/meal-advisor` live xác nhận `200 OK` đúng nhánh `keepOrder`). Chưa push Git, chưa chạy live evaluation tốn quota Groq, và chưa cài APK Debug mới lên điện thoại vật lý.
+- **Kiểm toán dữ liệu & Tách tập chống rò rỉ (`backenddd/tools/ai-dataset-audit.php`, `backenddd/ai/datasets/`)**:
+  - Đếm thực tế `docs/AI_TRAINING_DATASET.jsonl`: **500** mẫu (`461` đơn lượt, `39` đa lượt; `0` lỗi JSON/role order/trùng lặp; loại `1` mẫu thiếu ngữ cảnh ở dòng 160 -> `499` mẫu hợp lệ).
+  - Tách theo nhóm tình huống (`groupKey`) chống rò rỉ: `dev_fewshot_pool.jsonl` (**338** mẫu — nguồn runtime duy nhất), `val_split.jsonl` (**77** mẫu), `heldout_test_split.jsonl` (**84** mẫu giữ kín).
+- **Dynamic Few-Shot & Rollback (`backenddd/ai/DynamicFewShotRetriever.php`, `FoodHubSystemPrompt.php` v3.1.0, `MealAdvisor.php`)**:
+  - Truy xuất `2–3` ví dụ phù hợp nhất từ `dev_fewshot_pool.jsonl` theo vai trò & chủ đề với disk cache theo phiên bản tệp, giới hạn `1350` ký tự, ngưỡng điểm liên quan `4.0` và cảnh báo không dùng dữ liệu mẫu làm giá/đơn thật.
+  - Rollback tức thì bằng `FOODHUB_AI_DYNAMIC_FEWSHOT=0` hoặc `$config['ai_features']['dynamic_fewshot'] = false`.
+- **Hiểu tiếng Việt đa lượt, đính chính, phủ định & ngân sách (`AiOrderingOrchestrator.php`, `FoodHubSupport.php`, `MealAdvisor.php`, `ConversationContext.php`)**:
+  - Xử lý trọn vẹn câu tiêu biểu *"Cho tui 2 phần như hồi nãy, đừng cay, tổng cả ship dưới 70k nha."* (giải tham chiếu món cũ, số lượng, ghi chú không cay, đối chiếu báo giá thật gồm phí ship với ngân sách).
+  - Bổ sung đính chính số lượng (*"không phải hai phần, một phần thôi"*), phủ định giữ đơn (*"đừng hủy đơn #501"*), phủ định bỏ món (*"thôi không lấy món đó nữa"*), đa thao tác trong 1 câu, tham chiếu *"quán hồi nãy"*, `workingMemory` có cấu trúc trong `ConversationContext` (tự xóa ràng buộc cũ khi `topic_shift`), và giữ bộ lọc ngân sách `canFilter` khi có cụm *"tính cả phí ship"*.
+- **Trung thực Vision AI & Android UI (`FoodVisionMatcher.php`, `MealAdvisorRepository.kt`, `MealAdvisorScreen.kt`)**:
+  - Tách rõ `detectionConfidence`/`confidenceLevel` khỏi chỉ số tương đồng heuristic `similarityIndex` (`matchScore` giữ để tương thích ngược); xử lý trung thực ảnh mờ (`imageQuality=blurry`), bàn ăn nhiều món (`dishCount > 1`), bắt buộc nhắc giới hạn dị ứng/thành phần ẩn (`safetyDisclaimer`), và đổi nhãn UI Android sang *"Tương đồng cao (X/100)"* / *"Gợi ý tương đồng (X/100)"*.
+- **Telemetry mở rộng & Công cụ Đánh giá (`AiQualityMonitor.php`, `meal-advisor-route.php`, `backenddd/tools/ai-eval-runner.php`)**:
+  - Ghi nhận telemetry không PII theo nhánh (`byBranch`), lý do fallback (`byFallbackReason`), kết quả tác vụ (`byTaskOutcome`), `providerCallsTotal`, `toolCallsTotal`, `retrievalHitRate`, `fewShotUsageRate`.
+  - Kết quả đánh giá 20 kịch bản đa lượt khó (`eval_multiturn_hard_cases.json`, `--mode=mock`, SQLite cô lập): **BEFORE `9/20 (45.0%)` -> AFTER `20/20 (100%)`** (cả `fewshot=on` và `fewshot=off`). Đã kiểm chứng `--mode=live-dry-run --max-cases=5 --max-tokens=4000` (0 lời gọi API).
+- **Kiểm thử tự động đã chạy (local)**:
+  - PHP 8.2: `php -l` sạch `11/11` tệp; bộ mới `foodhub_ai_optimization_test.php` đạt **67/67 PASS** (đã thêm vào `.github/workflows/ci.yml`); toàn bộ **14 bộ test AI PHP hiện có đạt 100% PASS** (0 lỗi).
+  - Android: `.\gradlew.bat testAlwaysdataDebugUnitTest assembleAlwaysdataDebug --no-daemon "-Djavax.net.ssl.trustStoreType=Windows-ROOT"` → **`BUILD SUCCESSFUL`**.
+
+## AI Chatbot nhận diện hình ảnh món ăn & gợi ý món tương đồng (Multimodal Vision AI) — 01/12/2026
+
+- **Backend PHP (`backenddd/ai/FoodVisionMatcher.php`, `MealAdvisor.php`, `meal-advisor-route.php`)** — ✅ **Đã đồng bộ live lên Alwaysdata** (`/home/chinh/private/foodhub/backups/vision-ai-20261201-101225`, SHA-256 & `php -l` đạt 100%):
+  - Huấn luyện ngữ cảnh thị giác ẩm thực Việt/Châu Á cho mô hình đa phương thức **`qwen/qwen3.8-27b`** trên Groq: nhận diện tên món, nhóm ẩm thực (`22` họ món từ Phở/Bún/Cơm/Đồ nướng/Đồ uống...), nguyên liệu chính, cách chế biến, hương vị, từ khóa tìm kiếm và chặn ảnh không phải đồ ăn (`visual_non_food`) + chặn URL nội bộ (SSRF).
+  - Bộ chấm điểm tương đồng **6 trục ẩm thực** (`rankSimilarDishes`) đối chiếu trực tiếp toàn bộ thực đơn đang mở bán trên TiDB (`menu_categories` + `dishes` + `stores`), áp ràng buộc từ ghi chú của khách (ngân sách, không cay, chay), phân biệt rạch ròi đồ ăn vs đồ uống và trả `matchScore` (`58–99%`), `matchTier` (`exact`/`similar`) cùng lý do tiếng Việt.
+  - Xác minh trực tiếp qua HTTPS `POST /ai/meal-advisor`: ảnh thật món `sườn nướng` → AI nhận diện `Sườn heo nướng sốt BBQ`, trả `#1 sườn nướng (89%)`, `#2 Cánh gà nướng BBQ mật ong (84%)`, `#3 Cơm tấm sườn cây nướng mật ong (78%)`.
+  - Kiểm thử tự động: thêm `backenddd/tests/foodhub_vision_ai_test.php` (**21/21 PASS**; tổng 7 bộ test PHP đạt **347 / 347 assertions PASS**), đã thêm vào `.github/workflows/ci.yml`.
+- **Android Chatbot (`MealAdvisorRepository.kt`, `MealAdvisorViewModel.kt`, `MealAdvisorScreen.kt`)**:
+  - Thêm nút **Gửi ảnh (`48dp`)** cạnh nút Micro trên thanh nhập chat AI và chip nhanh **`Tìm món bằng ảnh`**: cho phép **Chọn từ thư viện** hoặc **Chụp ảnh món ăn ngay**, tải lên Cloudinary (`ai_food_queries`), hiển thị thanh xem trước ảnh (có thể gửi ngay không cần nhập chữ hoặc thêm ghi chú như *"dưới 50k"*, *"không cay"*).
+  - Hiển thị ảnh món ăn trong bong bóng tin nhắn của khách (bấm phóng to toàn màn hình), thẻ **`AI nhận diện: ...`** kèm danh mục & thẻ nguyên liệu, huy hiệu **`Rất khớp XX%` / `Tương đồng XX%`** trên từng thẻ món gợi ý cùng nút 1 chạm **`Chọn đặt`** nối thẳng vào giỏ nháp AI.
+
+## Đổi tên ứng dụng thành `FoodHub` & Thiết kế bộ Logo 3D chuẩn Adaptive Icon — 01/12/2026
+
+- **Tên ứng dụng**: đổi `app/src/main/res/values/strings.xml` từ `DACS_3_Composer` → **`FoodHub`**.
+- **Logo ứng dụng chuẩn thương hiệu (Nắp lồng bàn Cloche nối nét chữ `f` + chiếc lá tươi + chữ `foodhub`, tông xanh navy → xanh biển trên nền trắng ngọc trai có chiều sâu ánh sáng & bóng mềm)**:
+  - Xuất đủ **5 mật độ Android** (`mdpi`, `hdpi`, `xhdpi`, `xxhdpi`, `xxxhdpi`) cho `ic_launcher.png`, `ic_launcher_round.png` và `ic_launcher_foreground.png` (có vùng đệm mở rộng viền liền mạch giữ trọn chữ `foodhub`, đỉnh nắp và đầu lá không bị cắt trên mọi mặt nạ Circle / Squircle / Rounded Square); xóa các tệp `.webp` và robot Android mặc định cũ.
+  - Cập nhật nền gradient trắng ngọc trai `drawable/ic_launcher_background.xml`, vector đơn sắc `drawable/ic_launcher_monochrome.xml` (Material You Themed Icons) và vector thanh trạng thái `drawable/ic_stat_foodhub.xml` (`AndroidManifest.xml` đổi `roundIcon` sang `@mipmap/ic_launcher_round` và `default_notification_icon` sang `@drawable/ic_stat_foodhub`).
+- **Kiểm thử**: `.\gradlew.bat assembleAlwaysdataDebug assembleAlwaysdataRelease testAlwaysdataDebugUnitTest --no-daemon "-Djavax.net.ssl.trustStoreType=Windows-ROOT"` → **`BUILD SUCCESSFUL`** (cả Debug APK, R8 Release APK và Unit Tests). Thay đổi logo/tên app hiện ở máy local (chưa commit/push Git).
+
 ## Nâng cấp Thông báo đẩy FCM về điện thoại thật (Android + PHP Alwaysdata) — 01/12/2026
 
 - **Backend PHP (`backenddd/api/index.php`, `backenddd/domain/OrderLifecycleService.php`)** — ✅ **Đã đồng bộ live lên Alwaysdata** (`/home/chinh/private/foodhub/backups/phase12-20261201-084043`, SHA-256 & `php -l` đạt 100%):

@@ -7,11 +7,11 @@ declare(strict_types=1);
  */
 final class FoodHubSystemPrompt {
     public const PROMPT_ID = 'foodhub-support';
-    public const PROMPT_VERSION = '3.0.0';
+    public const PROMPT_VERSION = '3.1.0';
     public const MEAL_PROMPT_ID = 'foodhub-meal-advisor';
-    public const MEAL_PROMPT_VERSION = '3.0.0';
+    public const MEAL_PROMPT_VERSION = '3.1.0';
     public const ORDERING_PROMPT_ID = 'foodhub-ordering-agent';
-    public const ORDERING_PROMPT_VERSION = '3.0.0';
+    public const ORDERING_PROMPT_VERSION = '3.1.0';
 
     public static function metadata(string $model = MealAdvisor::GROQ_MODEL): array {
         return [
@@ -85,10 +85,18 @@ PROMPT;
             . "- Khách hỏi danh tính: \"Dạ em là FoodHub AI, trợ lý ảo của FoodHub ạ! Em có thể giúp mình xem đơn hàng, tìm món ngon hoặc hỗ trợ sự cố nha 😊\"";
     }
 
-    /** Build multi-turn chat messages for Groq with sliding history and verified facts. */
-    public static function buildMessages(string $message, array $history, array $facts, string $fallbackReply): array {
+    /** Build multi-turn chat messages for Groq with sliding history, dynamic few-shot (flagged), and verified facts. */
+    public static function buildMessages(string $message, array $history, array $facts, string $fallbackReply, ?array $config = null): array {
+        $fewShotBlock = '';
+        if (class_exists('DynamicFewShotRetriever') && DynamicFewShotRetriever::isEnabled($config)) {
+            $role = (string)($facts['role'] ?? 'customer');
+            $topicHint = (string)($facts['intent'] ?? '');
+            $picked = DynamicFewShotRetriever::retrieve($message, $role, $topicHint);
+            $fewShotBlock = DynamicFewShotRetriever::formatPromptBlock($picked);
+        }
+        $examplesSection = $fewShotBlock !== '' ? $fewShotBlock : self::styleExamples();
         $messages = [
-            ['role' => 'system', 'content' => self::support() . "\n\n" . self::styleExamples()]
+            ['role' => 'system', 'content' => self::support() . "\n\n" . $examplesSection]
         ];
 
         $recent = array_slice($history, -4);

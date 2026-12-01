@@ -7,6 +7,7 @@ require_once __DIR__.'/ConversationContext.php';
 require_once __DIR__.'/UserPersonalization.php';
 require_once __DIR__.'/AiQualityMonitor.php';
 require_once __DIR__.'/FoodHubKnowledgeBase.php';
+require_once __DIR__.'/DynamicFewShotRetriever.php';
 require_once __DIR__.'/AiOrderDraftService.php';
 require_once __DIR__.'/AiOrderingOrchestrator.php';
 
@@ -41,10 +42,15 @@ final class MealAdvisor {
         return ['model'=>self::GROQ_MODEL,'api_key'=>trim(preg_replace('/^\xEF\xBB\xBF/','',$key))];
     }
     public ?array $lastUsage = null;
+    public int $lastFewShotCount = 0;
     public function __construct(private array $settings, private $transport = null) {}
 
     public static function validate(array $input): array {
+        $imageUrl = is_string($input['imageUrl'] ?? null) ? trim((string)$input['imageUrl']) : '';
         $message = $input['message'] ?? null;
+        if ($imageUrl !== '' && (!is_string($message) || trim($message) === '')) {
+            $message = 'Tìm món ăn tương đồng với hình ảnh này';
+        }
         $budget = $input['budget'] ?? null;
         $scope = $input['budgetScope'] ?? 'food';
         if (!is_string($message) || trim($message) === '' || mb_strlen($message) > 500)
@@ -52,7 +58,10 @@ final class MealAdvisor {
         if ((!is_int($budget) && !is_float($budget)) || !is_finite((float)$budget) || $budget < 1000 || $budget > 10000000)
             throw new MealAdvisorException(422, 'Ngân sách phải từ 1.000đ đến 10.000.000đ.');
         if (!in_array($scope, ['food', 'total'], true)) throw new MealAdvisorException(422, 'Phạm vi ngân sách không hợp lệ.');
+        if ($imageUrl !== '' && strlen($imageUrl) > 1024 && !str_starts_with($imageUrl, 'data:image/'))
+            throw new MealAdvisorException(422, 'Đường dẫn hình ảnh không hợp lệ.');
         return ['message'=>trim($message), 'budget'=>(float)$budget, 'budgetScope'=>$scope,
+            'imageUrl'=>$imageUrl,
             'history'=>MealChat::history($input['history']??[])];
     }
 
@@ -328,8 +337,18 @@ final class MealAdvisor {
             'foodCeiling'=>$request['foodCeiling']??$request['budget'],'menuSummary'=>$summary,'catalog'=>$catalog];
         if ($approvedPrefs) $advisePayload['approvedPreferences']=$approvedPrefs;
         if (is_array($request['adaptiveStyle']??null)) $advisePayload['adaptiveStyle']=$request['adaptiveStyle'];
+        $mealInstruction = FoodHubSystemPrompt::mealAdvisor();
+        $this->lastFewShotCount = 0;
+        if (class_exists('DynamicFewShotRetriever') && DynamicFewShotRetriever::isEnabled()) {
+            $pickedFs = DynamicFewShotRetriever::retrieve((string)$request['message'], 'customer', 'meal_advice', 2, 850);
+            $this->lastFewShotCount = count($pickedFs);
+            $fsBlock = DynamicFewShotRetriever::formatPromptBlock($pickedFs);
+            if ($fsBlock !== '') {
+                $mealInstruction .= "\n\n" . $fsBlock;
+            }
+        }
         $result=$this->generate(
-            FoodHubSystemPrompt::mealAdvisor(),
+            $mealInstruction,
             $advisePayload,
             ['type'=>'object','properties'=>['budgetVnd'=>['type'=>'number'],'unsupported'=>['type'=>'boolean'],
                 'kind'=>['type'=>'string','enum'=>MealChat::KINDS],
@@ -401,9 +420,10 @@ final class MealAdvisor {
             $value=(float)$number*$factor;if($value>0)$budget=min($budget,$value);
         }
         $working=preg_replace($money,' ',$working);
+        $working=preg_replace('/\b(?:tinh ca|bao gom|gom ca|gom|ca|kem)\s+(?:phi\s+(?:giao(?:\s+hang)?|ship|van\s+chuyen)|tien\s+ship|ship)\b/u',' ',$working);
         $unsupported=(bool)preg_match('/\b(di ung|tieu duong|benh|chua benh|giam can|dinh duong|calo|calorie|gan toi|gan day)\b|\b([2-9]|[1-9]\d+|hai|ba|bon|nam|sau|nhieu)\s+(nguoi|suat|phan)\b/u',$text);
         $definitions=[
-            ['không cay','khong cay|khong ot','khong cay|khong ot'],
+            ['không cay','khong cay|khong ot|dung cay|khong an cay','khong cay|khong ot'],
             ['chay','thuan chay|chay','thuan chay|chay'],
             ['món nước','mon nuoc','mon nuoc|pho|bun|mi|hu tieu|banh canh|chao'],
             ['cơm','com','com'],['phở','pho','pho'],['bún','bun','bun'],['bánh mì','banh m[yi]','banh m[yi]'],['mì','mi|my','mi|my|ramen|udon|spaghetti'],

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- FoodHub Cloche + Pin status bar icon (pure white monochrome) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,2.8 C13.0,2.8 13.8,3.5 13.8,4.4 C13.8,4.9 13.5,5.3 13.0,5.6 L13.0,6.2 C17.6,6.7 21.1,10.3 21.3,14.8 L2.7,14.8 C2.9,10.3 6.4,6.7 11.0,6.2 L11.0,5.6 C10.5,5.3 10.2,4.9 10.2,4.4 C10.2,3.5 11.0,2.8 12,2.8 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M2.2,15.6 L21.8,15.6 C22.4,15.6 22.9,16.1 22.9,16.7 C22.9,17.3 22.4,17.8 21.8,17.8 L2.2,17.8 C1.6,17.8 1.1,17.3 1.1,16.7 C1.1,16.1 1.6,15.6 2.2,15.6 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M6.8,18.4 L17.2,18.4 C16.7,20.3 14.9,22.2 12.8,23.4 C12.3,23.7 11.7,23.7 11.2,23.4 C9.1,22.2 7.3,20.3 6.8,18.4 Z M9.4,18.4 C9.8,19.6 10.8,20.4 12.0,20.4 C13.2,20.4 14.2,19.6 14.6,18.4 Z" />
+</vector>

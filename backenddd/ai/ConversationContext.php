@@ -144,6 +144,32 @@ final class ConversationContext {
             $summary['pronoun'] = $pronoun;
         }
 
+        // Structured Working Memory (active entities & constraints separated from rolling narrative summary)
+        $wm = is_array($summary['workingMemory'] ?? null) ? $summary['workingMemory'] : [];
+        $disc = self::analyzeDiscourse($question, $history, $summary);
+        if ($disc['act'] === 'topic_shift') {
+            // Clear stale constraints when user explicitly shifts topic
+            $wm['activeConstraints'] = [];
+            $wm['pendingStep'] = null;
+        }
+        if ($dishIds) {
+            $wm['activeDishIds'] = array_values(array_map('strval', $dishIds));
+            $summary['activeDishIds'] = $wm['activeDishIds'];
+        }
+        if (preg_match('/đơn #(\d+)/iu', $cleanA, $omActive)) {
+            $wm['activeOrderId'] = $omActive[1];
+            $summary['orderId'] = $omActive[1];
+        }
+        $qFold = MealAdvisor::folded($question);
+        $constraints = is_array($wm['activeConstraints'] ?? null) ? $wm['activeConstraints'] : [];
+        if (preg_match('/\b(khong cay|dung cay|khong ot)\b/u', $qFold)) $constraints['spicy'] = 'none';
+        if (preg_match('/\b(khong hanh|bo hanh)\b/u', $qFold)) $constraints['noOnion'] = true;
+        if (preg_match('/\b(tinh ca|gom|ca)\s*(?:phi\s*)?(?:ship|giao)\b/u', $qFold)) $constraints['budgetScope'] = 'total';
+        if ($constraints) {
+            $wm['activeConstraints'] = $constraints;
+        }
+        $summary['workingMemory'] = $wm;
+
         // Layer C: Task / Support Memory (tracks created support tickets; never authoritative for live order state)
         if (preg_match('/đã chuyển phiếu #(\d+)/iu', $cleanA, $tm)) {
             $orderId = null;

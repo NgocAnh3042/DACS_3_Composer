@@ -77,3 +77,31 @@ C:\php82\php.exe -d extension_dir=C:\php82\ext -d extension=mbstring -d extensio
   1. Bổ sung script đánh giá định kỳ 20–30 mẫu ngẫu nhiên trực tiếp trên Groq (`openai/gpt-oss-120b`) để chấm điểm định tính độ tự nhiên và độ trễ thực tế.
   2. Khi hệ thống bổ sung trường `estimated_delivery_at` từ quán/shipper, kết nối trực tiếp vào `facts.hasEstimatedTime` và `facts.estimatedMinutes` để AI thông báo ETA thật.
   3. Theo dõi các phản hồi "Chưa giải quyết" trong hộp thư hỗ trợ để định kỳ cập nhật từ điển tiếng lóng và kịch bản mới (có nhân viên kiểm duyệt trước khi áp dụng).
+
+---
+
+## 4. Đánh giá Tối ưu AI Đa Lượt Khó & Few-Shot Động — Cập nhật 01/12/2026
+
+> [!NOTE]
+> **Phân biệt rõ chế độ chạy:** Các số liệu dưới đây được đo bằng `backenddd/tools/ai-eval-runner.php` ở chế độ **`--mode=mock`** trên CSDL SQLite in-memory cô lập (**0 lời gọi Groq trả phí/quota**, **không chạm TiDB production**). Công cụ `--mode=live-dry-run` đã được kiểm chứng (0 lời gọi API); đánh giá live gọi Groq thật (`--mode=live --confirm-live --max-cases=N --max-tokens=T`) **chưa chạy** trong phiên này để tuân thủ giới hạn quota.
+
+### Bộ kịch bản kiểm thử mới (`backenddd/ai/datasets/eval_multiturn_hard_cases.json` — 20 ca MT01–MT20)
+Tập trung vào các ca lỗi thực tế trước nâng cấp: câu tiêu biểu *"Cho tui 2 phần như hồi nãy, đừng cay, tổng cả ship dưới 70k nha."* (cả trường hợp vượt ngân sách và đủ ngân sách), đính chính số lượng (*"không phải hai phần, một phần thôi"*), phủ định hủy đơn (*"đừng hủy đơn #501"*), phủ định bỏ món (*"không lấy món đó nữa"*), tham chiếu *"món thứ hai"* / *"quán hồi nãy"*, nhiều yêu cầu trong 1 câu, đổi địa chỉ, đổi chủ đề từ đơn cũ sang đặt món mới, ngân sách tính cả phí ship, và chặn quyền truy cập chéo vai trò.
+
+### So sánh Baseline Thực Tế (Trước vs Sau Nâng Cấp)
+
+Nguồn số liệu đã lưu: `backenddd/ai/datasets/baseline_eval_report.json` (chạy trước khi sửa mã) vs `backenddd/ai/datasets/after_eval_report.json` (chạy sau khi sửa mã).
+
+| Chỉ số đánh giá (`--mode=mock`) | Trước nâng cấp (`baseline`) | Sau nâng cấp (`after_upgrades`, `fewshot=on`) | Sau nâng cấp (`fewshot=off` rollback) |
+|---|---:|---:|---:|
+| **Tổng ca đạt (MT01–MT20)** | **9 / 20 (45.0%)** | **20 / 20 (100%)** | **20 / 20 (100%)** |
+| Đúng ý định & trích xuất (`intentAndExtraction`) | 14 / 20 (70.0%) | 20 / 20 (100%) | 20 / 20 (100%) |
+| Đúng đối tượng tham chiếu (`referenceResolution`) | 5 / 8 (62.5%) | 8 / 8 (100%) | 8 / 8 (100%) |
+| Hoàn thành tác vụ (`taskCompletion`) | 12 / 20 (60.0%) | 20 / 20 (100%) | 20 / 20 (100%) |
+| Đúng dữ liệu & quyền (`groundingAndRbac`) | 18 / 20 (90.0%) | 20 / 20 (100%) | 20 / 20 (100%) |
+| Ngắn gọn, tự nhiên (`concisenessAndStyle`) | 20 / 20 (100%) | 20 / 20 (100%) | 20 / 20 (100%) |
+| Không hỏi lại thừa (`noUnnecessaryReask`) | 20 / 20 (100%) | 20 / 20 (100%) | 20 / 20 (100%) |
+
+- **11 ca thất bại ở baseline đã được khắc phục**: `MT01`, `MT02`, `MT03`, `MT04`, `MT05`, `MT08`, `MT11`, `MT13`, `MT17`, `MT18`, `MT19`.
+- **Bộ hồi quy mới (`backenddd/tests/foodhub_ai_optimization_test.php`)**: **67 / 67 PASS** (tách tập không rò rỉ, `DynamicFewShotRetriever`, cờ rollback, `workingMemory`, orchestrator/support, Vision honesty, telemetry không PII).
+- **Toàn bộ 14 bộ kiểm thử AI PHP hiện có**: **100% PASS** (`foodhub_conversation_120_test.php` 120/120, `foodhub_ordering_agent_150_test.php` 175/175, `foodhub_phase4_personalization_120_test.php` 120/120, `foodhub_phase5_quality_120_test.php` 120/120, `foodhub_vietnamese_context_test.php` 115 checks, `foodhub_meal_quality_test.php` 82 checks, `foodhub_vision_ai_test.php` 21/21, cùng toàn bộ bộ `support`/`human_ai`/`style`/`meal_advisor`/`menu_knowledge`).

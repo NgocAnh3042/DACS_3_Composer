@@ -29,6 +29,7 @@ final class FoodHubSupport {
             'feedback'=>'^(?:danh gia(?:\s*:|\s+cau tra loi|\s+tro ly|\s+chua giai quyet|\s+huu ich)|gop y cau tra loi|phan hoi tro ly)',
             'submit'=>'^(?:ok\s+|oke\s+|u\s+|da\s+|nho\s+(?:shop|em|ban)\s+)?(?:gui|tao|lap|chuyen)\s+(?:giup\s+(?:minh|toi|em|anh|chi)\s+)?(?:phieu|yeu cau)\s+ho tro(?: #?\d+)?(?:\s+(?:di|nha|nhe|luon|giup minh|voi|a))*[.! ]*$',
             'confirmCancel'=>'^(?:ok\s+|oke\s+|u\s+|da\s+)?xac nhan huy (?:don )?#?\d+(?:\s+(?:di|nha|nhe|luon|a))*[.! ]*$',
+            'keepOrder'=>'(?:dung|khong|thoi khong|khoi)\s+huy(?:\s+don)?|khong\s+huy(?:\s+don)?\s+nua|(?:van|cu)\s+(?:cho|doi|giu|tiep tuc)\s+(?:giao|don)',
             'cancel'=>'huy (?:don|giup|dum|ho minh|cho minh|di|luon)|bo don|(?:the|vay) huy',
             'report'=>'doanh thu|bao cao|thong ke|phan loai khieu nai|phan hoi chua giai quyet|tong phi giao|thu nhap',
             'incident'=>'(?:giao|nhan|bi) (?:sai|nham|thieu)|thieu mon|bi do|do het|do an (?:hong|nguoi|song|oi thiu)|nguoi ngat|bi song|oi thiu|co toc|di vat|khong dung ghi chu|(?:bao|trang thai)\s*da giao.*(?:chua nhan|khong thay|chua thay)|khieu nai|tranh chap|chiem quyen|nhan vien (?:that|ho tro)|gap admin|bao su co|tru tien.*(?:loi|hai lan|2 lan)|khong hai long|tien bi tru (?:2|hai) lan|mat tien|phat sinh tien|tieu tien 2 lan|thanh toan 2 lan',
@@ -172,6 +173,11 @@ final class FoodHubSupport {
             if ($id===null && !empty($summary['orderId'])) $id=(string)$summary['orderId'];
         }
         if ($kind==='identity') return self::dispatch($humanize,$text,$history,['intent'=>'identity','isAiAssistant'=>true,'emotion'=>$emotion],'Dạ em là FoodHub AI, trợ lý ảo của ứng dụng FoodHub ạ. Mình cần em hỗ trợ xem đơn hàng, tìm món hay giải đáp vấn đề gì nha?',$summary,$approvedPrefs);
+        if ($kind==='keepOrder') {
+            $orderRef = $id !== null ? (' #' . $id) : '';
+            $msg = "Dạ em giữ nguyên đơn{$orderRef}, không hủy và vẫn tiếp tục xử lý giao như bình thường ạ. Khi nào cần kiểm tra tiến độ mình cứ nhắn em nhé!";
+            return self::dispatch($humanize,$text,$history,['intent'=>'keep_order','orderId'=>$id,'actionTaken'=>'kept_active','emotion'=>$emotion],$msg,$summary,$approvedPrefs);
+        }
         if ($kind==='farewell') return self::dispatch($humanize,$text,$history,['intent'=>'farewell','emotion'=>$emotion],'Dạ tạm biệt mình nha! Chúc mình có bữa ăn thật ngon miệng, khi nào cần hỗ trợ cứ nhắn em nhé 💙',$summary,$approvedPrefs);
         if ($kind==='thanks') return self::dispatch($humanize,$text,$history,['intent'=>'thanks','emotion'=>$emotion],'Dạ cảm ơn mình nhiều nha! Khi cần xem đơn hoặc tìm món, cứ nhắn em nhé.',$summary,$approvedPrefs);
         if ($kind==='role') return self::dispatch($humanize,$text,$history,['intent'=>'role','role'=>$me['role'],'emotion'=>$emotion],self::guide($me['role']),$summary,$approvedPrefs);

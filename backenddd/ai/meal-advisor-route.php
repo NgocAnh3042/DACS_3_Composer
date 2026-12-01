@@ -3,6 +3,7 @@ declare(strict_types=1);
 if(!isset($pdo,$uid,$config,$base)){http_response_code(404);exit;}
 require_once __DIR__.'/MealAdvisor.php';
 require_once __DIR__.'/FoodHubSupport.php';
+require_once __DIR__.'/FoodVisionMatcher.php';
 $started=microtime(true);$providerMs=0.0;$memoryMs=0.0;$lock=null;$memoryLock=null;$lastUsage=null;$handoffCreated=false;$providerProblem=false;
 try{
     $me=account($pdo,$uid);
@@ -68,6 +69,16 @@ try{
             $chatSummary=$updated['summary'];
             ConversationContext::saveSession($memoryFile,$sessions,$chatId,$updated['history'],$chatSummary,time());
         }
+        $branchName = match ((string)($data['source'] ?? 'unknown')) {
+            'vision_ai' => 'vision',
+            'ordering_agent' => 'ordering',
+            'support' => ($data['kind'] ?? '') === 'out_of_scope' ? 'out_of_scope' : 'support',
+            'groq', 'cache' => ($data['kind'] ?? '') === 'support' ? 'support_llm' : 'meal_advisor',
+            default => 'meal_filter',
+        };
+        $activeModel = $branchName === 'vision'
+            ? FoodVisionMatcher::VISION_MODEL
+            : ($providerMs > 0 ? MealAdvisor::GROQ_MODEL : 'none');
         AiQualityMonitor::recordMetric($metricsFile,[
             'latencyMs'=>$elapsed,
             'providerMs'=>$providerMs,
@@ -75,15 +86,34 @@ try{
             'completionTokens'=>$lastUsage['completionTokens']??0,
             'totalTokens'=>$lastUsage['totalTokens']??0,
             'source'=>$data['source']??'unknown',
+            'branch'=>$branchName,
+            'model'=>$activeModel,
+            'fewShotEnabled'=>class_exists('DynamicFewShotRetriever') && DynamicFewShotRetriever::isEnabled($config ?? null),
+            'fewShotCount'=>(int)($data['_fewShotCount']??0),
+            'retrievalHit'=>!empty($data['recommendations']) || !empty($data['orderQuote']) || !empty($data['orderDraft']),
+            'fallbackReason'=>$data['_fallbackReason']??null,
+            'providerCalls'=>$providerMs>0?1:0,
+            'toolCalls'=>$branchName==='ordering'?1:0,
+            'taskOutcome'=>$providerProblem?'fallback':(in_array((string)($data['kind']??''),['clarify','ordering_clarify','ordering_selection'],true)?'clarification':'completed'),
             'providerError'=>$providerProblem,
             'handoff'=>$handoffCreated || str_contains((string)($data['message']??''),'Đã chuyển phiếu #'),
             'promptVersion'=>FoodHubSystemPrompt::PROMPT_VERSION,
         ]);
+        unset($data['_fewShotCount'], $data['_fallbackReason']);
         header('Server-Timing: meal;dur='.$elapsed.', memory;dur='.$memoryMs.', provider;dur='.$providerMs);
         if (is_resource($memoryLock)) { flock($memoryLock,LOCK_UN); fclose($memoryLock); $memoryLock=null; }
         out($status,$body);
     };
     $fee=max(0,(float)($config['delivery_fee']??15000));
+
+    // Multimodal Vision Food Search: khách gửi ảnh món ăn để AI nhận diện & gợi ý món tương đồng trên FoodHub
+    if (!empty($input['imageUrl'])) {
+        MealAdvisor::takeQuota(foodhubCacheFile('meal-quota-'.hash('sha256',$uid).'.json'),time());
+        $t0=microtime(true);
+        $visionData=FoodVisionMatcher::analyzeAndMatch($pdo,$config,$base,$input,$fee);
+        $providerMs+=round((microtime(true)-$t0)*1000,1);
+        $respond(200,['data'=>$visionData]);
+    }
 
     // Conversational Food Ordering Agent (Draft + Voucher Optimization + ETA + Secure Quote Confirmation)
     $activeOrderDraft=null;

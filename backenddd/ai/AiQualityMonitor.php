@@ -124,7 +124,7 @@ final class AiQualityMonitor {
         return $record;
     }
 
-    /** Record non-PII latency, token, error, and handoff telemetry. */
+    /** Record non-PII latency, token, branch, retrieval, fallback, tool, and handoff telemetry. */
     public static function recordMetric(string $metricsFile, array $event, ?int $now = null): void {
         $now ??= time();
         $rows = self::readJsonArray($metricsFile);
@@ -135,15 +135,25 @@ final class AiQualityMonitor {
             'promptTokens' => max(0, (int)($event['promptTokens'] ?? 0)),
             'completionTokens' => max(0, (int)($event['completionTokens'] ?? 0)),
             'totalTokens' => max(0, (int)($event['totalTokens'] ?? 0)),
-            'source' => (string)($event['source'] ?? 'unknown'),
+            'source' => mb_substr((string)($event['source'] ?? 'unknown'), 0, 32),
+            'branch' => mb_substr((string)($event['branch'] ?? ($event['source'] ?? 'unknown')), 0, 32),
+            'model' => mb_substr((string)($event['model'] ?? MealAdvisor::GROQ_MODEL), 0, 64),
+            'fewShotEnabled' => !empty($event['fewShotEnabled']),
+            'fewShotCount' => max(0, (int)($event['fewShotCount'] ?? 0)),
+            'retrievalHit' => !empty($event['retrievalHit']),
+            'extractionIssue' => isset($event['extractionIssue']) && $event['extractionIssue'] !== null ? mb_substr((string)$event['extractionIssue'], 0, 48) : null,
+            'fallbackReason' => isset($event['fallbackReason']) && $event['fallbackReason'] !== null ? mb_substr((string)$event['fallbackReason'], 0, 48) : null,
+            'providerCalls' => max(0, (int)($event['providerCalls'] ?? 0)),
+            'toolCalls' => max(0, (int)($event['toolCalls'] ?? 0)),
+            'taskOutcome' => mb_substr((string)($event['taskOutcome'] ?? 'completed'), 0, 32),
             'providerError' => !empty($event['providerError']),
             'handoff' => !empty($event['handoff']),
-            'promptVersion' => (string)($event['promptVersion'] ?? FoodHubSystemPrompt::PROMPT_VERSION),
+            'promptVersion' => mb_substr((string)($event['promptVersion'] ?? FoodHubSystemPrompt::PROMPT_VERSION), 0, 32),
         ];
         self::writeJsonArray($metricsFile, array_slice($rows, -self::MAX_EVENTS));
     }
 
-    /** Compute P50/P95 latency, token averages, error rate, handoff count, and feedback summary. */
+    /** Compute P50/P95 latency, token averages, branch/fallback breakdowns, error rate, handoff count, and feedback summary. */
     public static function report(?PDO $db, string $metricsFile, ?string $feedbackFallbackFile = null, ?int $sinceTs = null): array {
         $events = self::readJsonArray($metricsFile);
         if ($sinceTs !== null) {
@@ -158,11 +168,30 @@ final class AiQualityMonitor {
         $tokenSamples = 0;
         $providerErrors = 0;
         $handoffs = 0;
+        $providerCallsTotal = 0;
+        $toolCallsTotal = 0;
+        $retrievalHits = 0;
+        $fewShotUsed = 0;
+        $byBranch = [];
+        $byFallbackReason = [];
+        $byTaskOutcome = [];
         foreach ($events as $e) {
             $t = (int)($e['totalTokens'] ?? 0);
             if ($t > 0) { $totalTokens += $t; $tokenSamples++; }
             if (!empty($e['providerError'])) $providerErrors++;
             if (!empty($e['handoff'])) $handoffs++;
+            $providerCallsTotal += max(0, (int)($e['providerCalls'] ?? 0));
+            $toolCallsTotal += max(0, (int)($e['toolCalls'] ?? 0));
+            if (!empty($e['retrievalHit'])) $retrievalHits++;
+            if ((int)($e['fewShotCount'] ?? 0) > 0) $fewShotUsed++;
+            $br = (string)($e['branch'] ?? ($e['source'] ?? 'unknown'));
+            $byBranch[$br] = ($byBranch[$br] ?? 0) + 1;
+            $fb = $e['fallbackReason'] ?? null;
+            if (is_string($fb) && $fb !== '') {
+                $byFallbackReason[$fb] = ($byFallbackReason[$fb] ?? 0) + 1;
+            }
+            $out = (string)($e['taskOutcome'] ?? 'completed');
+            $byTaskOutcome[$out] = ($byTaskOutcome[$out] ?? 0) + 1;
         }
 
         $feedback = self::feedbackSummary($db, $feedbackFallbackFile, $sinceTs);
@@ -170,6 +199,8 @@ final class AiQualityMonitor {
         return [
             'promptVersion' => FoodHubSystemPrompt::PROMPT_VERSION,
             'model' => MealAdvisor::GROQ_MODEL,
+            'visionModel' => class_exists('FoodVisionMatcher') ? FoodVisionMatcher::VISION_MODEL : null,
+            'dynamicFewShotEnabled' => class_exists('DynamicFewShotRetriever') ? DynamicFewShotRetriever::isEnabled() : false,
             'sampleSize' => $count,
             'avgLatencyMs' => $count > 0 ? round(array_sum($latencies) / $count, 1) : null,
             'p50LatencyMs' => self::percentile($latencies, 50),
@@ -177,6 +208,13 @@ final class AiQualityMonitor {
             'tokenSampleSize' => $tokenSamples,
             'avgTokens' => $tokenSamples > 0 ? round($totalTokens / $tokenSamples, 1) : null,
             'totalTokens' => $totalTokens,
+            'providerCallsTotal' => $providerCallsTotal,
+            'toolCallsTotal' => $toolCallsTotal,
+            'retrievalHitRate' => $count > 0 ? round($retrievalHits / $count * 100, 1) : null,
+            'fewShotUsageRate' => $count > 0 ? round($fewShotUsed / $count * 100, 1) : null,
+            'byBranch' => $byBranch,
+            'byFallbackReason' => $byFallbackReason,
+            'byTaskOutcome' => $byTaskOutcome,
             'providerErrorCount' => $providerErrors,
             'providerErrorRate' => $count > 0 ? round($providerErrors / $count * 100, 2) : null,
             'handoffCount' => $handoffs,
