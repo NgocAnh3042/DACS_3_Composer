@@ -24,6 +24,16 @@
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config"> <!-- ✅ Thêm dòng này -->
 
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="foodhub_alerts_v2" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@mipmap/ic_launcher" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/foodhub_blue" />
+
         <service
             android:name=".data.firebase.FirebasePushService"
             android:exported="false">

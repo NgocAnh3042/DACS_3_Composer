@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -146,85 +148,97 @@ fun RestaurantOrderScreen(
         modifier = modifier
             .fillMaxSize()
             .background(RestColors.Bg)
-            .statusBarsPadding()
     ) {
-        // Header gọn
+        // Header FoodHub Blue thống nhất (>= 48dp touch targets)
+        RestTopHeader {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Đơn hàng", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(
+                        text = if (state.lastSyncedAt.isNotBlank()) {
+                            "Đồng bộ lúc ${state.lastSyncedAt} · ${counts.newCount} đơn mới"
+                        } else {
+                            "Nhận đơn · Chuẩn bị · Bàn giao tài xế"
+                        },
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.86f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                RestHeaderIconButton(onClick = onOpenMessages, contentDescription = "Tin nhắn") {
+                    Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Tin nhắn", tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                RestHeaderIconButton(
+                    onClick = { workspaceViewModel.refreshNow() },
+                    contentDescription = "Làm mới",
+                    enabled = !state.isRefreshing
+                ) {
+                    if (state.isRefreshing) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = "Làm mới", tint = Color.White, modifier = Modifier.size(21.dp))
+                    }
+                }
+            }
+        }
+
+        // Tìm mã đơn + lọc đơn hẹn giờ
         Surface(color = RestColors.Surface, modifier = Modifier.fillMaxWidth()) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Đơn hàng", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = RestColors.Ink)
-                        if (state.lastSyncedAt.isNotBlank()) {
-                            Text("Đồng bộ lúc ${state.lastSyncedAt}", fontSize = 11.sp, color = RestColors.Muted)
-                        }
-                    }
-                    IconButton(onClick = onOpenMessages, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Tin nhắn", tint = RestColors.InkSecondary)
-                    }
-                    IconButton(
-                        onClick = { workspaceViewModel.refreshNow() },
-                        enabled = !state.isRefreshing,
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        if (state.isRefreshing) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = RestColors.Blue)
-                        } else {
-                            Icon(Icons.Default.Refresh, contentDescription = "Làm mới", tint = RestColors.Blue)
-                        }
-                    }
-                }
-
-                // Tìm mã đơn + lọc đơn hẹn giờ
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it.take(40) },
-                        placeholder = { Text("Tìm mã đơn hoặc tên khách...", fontSize = 13.sp) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = RestColors.Muted, modifier = Modifier.size(18.dp)) },
-                        trailingIcon = {
-                            if (searchQuery.isNotBlank()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Xóa tìm", modifier = Modifier.size(16.dp))
-                                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it.take(40) },
+                    placeholder = { Text("Tìm mã đơn hoặc tên khách...", fontSize = 13.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = RestColors.Muted, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Xóa tìm", modifier = Modifier.size(16.dp))
                             }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            unfocusedBorderColor = RestColors.Border,
-                            focusedBorderColor = RestColors.Blue,
-                            unfocusedContainerColor = RestColors.Bg,
-                            focusedContainerColor = RestColors.Surface
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilterChip(
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedBorderColor = RestColors.Border,
+                        focusedBorderColor = RestColors.Blue,
+                        unfocusedContainerColor = RestColors.Bg,
+                        focusedContainerColor = RestColors.Surface
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = onlyScheduled,
+                    onClick = { onlyScheduled = !onlyScheduled },
+                    label = { Text("Hẹn giờ", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                    leadingIcon = {
+                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = RestColors.Surface,
+                        labelColor = RestColors.InkSecondary,
+                        selectedContainerColor = RestColors.AmberSoft,
+                        selectedLabelColor = RestColors.Amber,
+                        selectedLeadingIconColor = RestColors.Amber
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
                         selected = onlyScheduled,
-                        onClick = { onlyScheduled = !onlyScheduled },
-                        label = { Text("Hẹn giờ", fontSize = 12.sp) },
-                        leadingIcon = {
-                            Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = RestColors.AmberSoft,
-                            selectedLabelColor = RestColors.Amber,
-                            selectedLeadingIconColor = RestColors.Amber
-                        )
+                        borderColor = RestColors.Border,
+                        selectedBorderColor = RestColors.Amber.copy(alpha = 0.5f)
                     )
-                }
+                )
             }
         }
 
@@ -235,11 +249,21 @@ fun RestaurantOrderScreen(
             RestaurantOrderGroup.HANDOVER to counts.handoverCount,
             RestaurantOrderGroup.HISTORY to counts.historyCount
         )
+        val selectedTabIdx = RestaurantOrderGroup.entries.indexOf(selectedGroup)
         ScrollableTabRow(
-            selectedTabIndex = RestaurantOrderGroup.entries.indexOf(selectedGroup),
+            selectedTabIndex = selectedTabIdx,
             containerColor = RestColors.Surface,
             contentColor = RestColors.Blue,
             edgePadding = 12.dp,
+            indicator = { tabPositions ->
+                if (selectedTabIdx < tabPositions.size) {
+                    TabRowDefaults.SecondaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTabIdx]),
+                        height = 3.dp,
+                        color = RestColors.Blue
+                    )
+                }
+            },
             divider = { HorizontalDivider(color = RestColors.Divider) }
         ) {
             RestaurantOrderGroup.entries.forEach { grp ->
@@ -323,22 +347,26 @@ fun RestaurantOrderScreen(
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = RestColors.Blue)
                 }
                 filteredOrders.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(Icons.Default.Inbox, contentDescription = null, tint = RestColors.Muted, modifier = Modifier.size(34.dp))
-                        Text(
-                            text = if (searchQuery.isNotBlank() || onlyScheduled) {
-                                "Không tìm thấy đơn phù hợp bộ lọc hiện tại."
-                            } else {
-                                "Chưa có đơn trong mục \"${selectedGroup.label}\"."
-                            },
-                            fontSize = 14.sp,
-                            color = RestColors.Muted
-                        )
-                    }
+                    RestEmptyStateCard(
+                        icon = Icons.Default.Inbox,
+                        title = if (searchQuery.isNotBlank() || onlyScheduled) {
+                            "Không tìm thấy đơn phù hợp"
+                        } else {
+                            "Chưa có đơn trong mục \"${selectedGroup.label}\""
+                        },
+                        subtitle = if (searchQuery.isNotBlank() || onlyScheduled) {
+                            "Thử xóa từ khóa hoặc bỏ lọc đơn hẹn giờ để xem toàn bộ đơn."
+                        } else {
+                            "Đơn mới từ khách hàng sẽ tự động đồng bộ theo thời gian thực."
+                        },
+                        actionLabel = if (searchQuery.isNotBlank() || onlyScheduled) "Xóa bộ lọc" else null,
+                        onActionClick = if (searchQuery.isNotBlank() || onlyScheduled) {
+                            { searchQuery = ""; onlyScheduled = false }
+                        } else null,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = 16.dp, vertical = 20.dp)
+                    )
                 }
                 else -> {
                     LazyColumn(
@@ -347,7 +375,7 @@ fun RestaurantOrderScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(filteredOrders, key = { it.id }) { order ->
+                        itemsIndexed(filteredOrders, key = { idx, o -> "ord-${o.id}-$idx" }) { _, order ->
                             OperationalOrderCard(
                                 order = order,
                                 isMutating = order.id in mutatingIds,

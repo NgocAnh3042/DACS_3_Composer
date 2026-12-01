@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -71,13 +73,13 @@ fun StoreReviewsScreen(
         containerColor = RestColors.Bg,
         topBar = {
             TopAppBar(
-                title = { Text("Đánh giá khách hàng (${reviews.size})", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = RestColors.Ink) },
+                title = { Text("Đánh giá khách hàng (${reviews.size})", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color.White) },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại", tint = RestColors.Ink)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại", tint = Color.White)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = RestColors.Surface)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = RestColors.Blue)
             )
         }
     ) { padding ->
@@ -114,7 +116,7 @@ fun StoreReviewsScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(filtered, key = { "${it.reviewType}-${it.id}" }) { rev ->
+                    itemsIndexed(filtered, key = { idx, rev -> "srev-${rev.reviewType}-${rev.id}-$idx" }) { _, rev ->
                         val stars = (if (rev.reviewType.equals("DISH", ignoreCase = true)) rev.rating else rev.storeRating).coerceIn(1, 5)
                         RestCard {
                             Row(
@@ -126,12 +128,19 @@ fun StoreReviewsScreen(
                                     Text(rev.customerName.ifBlank { "Khách hàng" }, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = RestColors.Ink)
                                     Text(formatDateTimeShortVn(rev.createdAt), fontSize = 11.sp, color = RestColors.Muted)
                                 }
-                                Text(
-                                    text = "★".repeat(stars) + "☆".repeat(5 - stars),
-                                    color = Color(0xFFD97706),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    repeat(5) { starIdx ->
+                                        Icon(
+                                            imageVector = Icons.Default.Star,
+                                            contentDescription = null,
+                                            tint = if (starIdx < stars) Color(0xFFF59E0B) else Color(0xFFCBD5E1),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
                             }
 
                             if (!rev.dishName.isNullOrBlank()) {

@@ -89,7 +89,7 @@ foreach ($ddl as $sql) {
     $pdo->exec($sql);
 }
 
-$now = strtotime('2026-11-30 10:00:00');
+$now = strtotime(date('Y-m-d') . ' 10:00:00');
 $nowStr = date('Y-m-d H:i:s', $now);
 
 $pdo->exec("INSERT INTO users (id, firebase_uid, name, email, phone, role) VALUES

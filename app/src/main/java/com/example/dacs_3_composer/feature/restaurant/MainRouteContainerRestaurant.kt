@@ -34,7 +34,9 @@ import com.example.dacs_3_composer.feature.restaurant.common.classifyRestaurantO
 import com.example.dacs_3_composer.feature.restaurant.common.computeRestaurantOrderCounts
 import com.example.dacs_3_composer.feature.restaurant.finance.RestaurantFinanceScreen
 import com.example.dacs_3_composer.feature.restaurant.home.RestaurantHomeScreen
+import com.example.dacs_3_composer.feature.restaurant.manage.RestaurantCopilotScreen
 import com.example.dacs_3_composer.feature.restaurant.manage.RestaurantManageHubScreen
+import com.example.dacs_3_composer.feature.restaurant.manage.RestaurantVouchersScreen
 import com.example.dacs_3_composer.feature.restaurant.manage.StoreReviewsScreen
 import com.example.dacs_3_composer.feature.restaurant.manage.StoreScheduleScreen
 import com.example.dacs_3_composer.feature.restaurant.manage.StoreStaffScreen
@@ -123,54 +125,60 @@ fun MainRouteContainerRestaurant(
         contentWindowInsets = WindowInsets(0.dp),
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar(
-                    containerColor = RestColors.Surface,
-                    tonalElevation = 2.dp
+                Surface(
+                    color = RestColors.Surface,
+                    shadowElevation = 6.dp,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, RestColors.Border)
                 ) {
-                    navigationItems.forEach { item ->
-                        val isSelected = currentRoute == item.route
-                        NavigationBarItem(
-                            selected = isSelected,
-                            onClick = {
-                                if (currentRoute != item.route) {
-                                    navigateToTab(item.route)
-                                }
-                            },
-                            icon = {
-                                if (item == NavigationRestaurant.Orders && orderCounts.newCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(containerColor = RestColors.Red, contentColor = Color.White) {
-                                                Text(
-                                                    text = if (orderCounts.newCount > 99) "99+" else orderCounts.newCount.toString(),
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
+                    NavigationBar(
+                        containerColor = RestColors.Surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        navigationItems.forEach { item ->
+                            val isSelected = currentRoute == item.route
+                            NavigationBarItem(
+                                selected = isSelected,
+                                onClick = {
+                                    if (currentRoute != item.route) {
+                                        navigateToTab(item.route)
+                                    }
+                                },
+                                icon = {
+                                    if (item == NavigationRestaurant.Orders && orderCounts.newCount > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(containerColor = RestColors.Red, contentColor = Color.White) {
+                                                    Text(
+                                                        text = if (orderCounts.newCount > 99) "99+" else orderCounts.newCount.toString(),
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
                                             }
+                                        ) {
+                                            Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(22.dp))
                                         }
-                                    ) {
+                                    } else {
                                         Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(22.dp))
                                     }
-                                } else {
-                                    Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(22.dp))
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = item.title,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1
+                                },
+                                label = {
+                                    Text(
+                                        text = item.title,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = RestColors.Blue,
+                                    selectedTextColor = RestColors.Blue,
+                                    indicatorColor = RestColors.BlueSoft,
+                                    unselectedIconColor = RestColors.Muted,
+                                    unselectedTextColor = RestColors.InkSecondary
                                 )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                selectedTextColor = RestColors.Blue,
-                                indicatorColor = RestColors.Blue,
-                                unselectedIconColor = RestColors.Muted,
-                                unselectedTextColor = RestColors.Muted
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -233,6 +241,8 @@ fun MainRouteContainerRestaurant(
                     workspaceViewModel = workspaceViewModel,
                     onStoreProfileClick = { navController.navigate("restaurant_info_settings") },
                     onScheduleClick = { navController.navigate("restaurant_schedule") },
+                    onVouchersClick = { navController.navigate("restaurant_vouchers") { launchSingleTop = true } },
+                    onCopilotClick = { navController.navigate("restaurant_copilot") { launchSingleTop = true } },
                     onStaffClick = { navController.navigate("restaurant_staff") },
                     onReviewsClick = { navController.navigate("restaurant_reviews") },
                     onNotificationsClick = { navController.navigate("notification_settings") },
@@ -251,6 +261,30 @@ fun MainRouteContainerRestaurant(
                     onBack = { navController.popBackStack() },
                     onOpenDish = {},
                     staff = true
+                )
+            }
+
+            composable("restaurant_copilot") {
+                RestaurantCopilotScreen(
+                    onBackClick = { navController.popBackStack() },
+                    onActionNavigate = { action ->
+                        when (action) {
+                            "menu" -> navigateToTab(NavigationRestaurant.Menu.route)
+                            "orders" -> navigateToTab(NavigationRestaurant.Orders.route)
+                            "vouchers" -> navController.navigate("restaurant_vouchers") { launchSingleTop = true }
+                            "schedule" -> navController.navigate("restaurant_schedule") { launchSingleTop = true }
+                            "reviews" -> navController.navigate("restaurant_reviews") { launchSingleTop = true }
+                        }
+                    }
+                )
+            }
+
+            composable("restaurant_vouchers") {
+                val canManage = (workspaceState.store?.capabilities?.canManageStore != false) ||
+                    (workspaceState.store?.capabilities?.canManageMenu == true)
+                RestaurantVouchersScreen(
+                    canManageVouchers = canManage,
+                    onBackClick = { navController.popBackStack() }
                 )
             }
 

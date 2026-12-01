@@ -97,22 +97,35 @@ fun AdminComplaintScreen(
     }
 
     Scaffold(
-        containerColor = Color(0xFFF5F8FC),
+        containerColor = com.example.dacs_3_composer.feature.admin.components.AdminBackground,
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Quản lý Khiếu nại & Đơn hàng", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                        Text("Hồ sơ khiếu nại thật · Can thiệp đơn có nhật ký", fontSize = 12.sp, color = Color.Gray)
+            com.example.dacs_3_composer.feature.admin.components.AdminTopHeader {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Khiếu nại & Đơn hàng", fontWeight = FontWeight.Bold, fontSize = 19.sp, color = Color.White)
+                        Text(
+                            "$openComplaintCount khiếu nại mở · ${orders.size} đơn hệ thống",
+                            fontSize = 12.sp,
+                            color = Color.White.copy(alpha = 0.86f)
+                        )
                     }
-                },
-                actions = {
-                    IconButton(onClick = { loadAll() }, enabled = !isLoading) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Tải lại", tint = PrimaryBlue)
+                    com.example.dacs_3_composer.feature.admin.components.AdminHeaderIconButton(
+                        onClick = { loadAll() },
+                        enabled = !isLoading
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        } else {
+                            Icon(Icons.Default.Refresh, contentDescription = "Tải lại", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
-            )
+                }
+            }
         }
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {

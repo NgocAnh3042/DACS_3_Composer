@@ -3,6 +3,7 @@ package com.example.dacs_3_composer.feature.restaurant.common
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
@@ -11,9 +12,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,28 +33,30 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 
 object RestColors {
-    val Bg = Color(0xFFF6F8FB)
+    val Bg = Color(0xFFF4F7FB)
     val Surface = Color(0xFFFFFFFF)
     val SurfaceSubtle = Color(0xFFF1F5FA)
-    val Border = Color(0xFFE3EAF3)
-    val Divider = Color(0xFFEDF1F7)
+    val Border = Color(0xFFDCE5F2)
+    val Divider = Color(0xFFE8EEF7)
 
     val Blue = Color(0xFF2159BC)
-    val BlueSoft = Color(0xFFEBF2FF)
+    val BlueDark = Color(0xFF163D85)
+    val BlueSoft = Color(0xFFEAF1FF)
     val Green = Color(0xFF15803D)
-    val GreenSoft = Color(0xFFE7F7ED)
+    val GreenSoft = Color(0xFFDCFCE7)
+    val OnlineDot = Color(0xFF4ADE80)
     val Amber = Color(0xFFB45309)
-    val AmberSoft = Color(0xFFFFF4E5)
+    val AmberSoft = Color(0xFFFEF3C7)
     val Red = Color(0xFFDC2626)
-    val RedSoft = Color(0xFFFEECEC)
+    val RedSoft = Color(0xFFFEE2E2)
 
-    val Ink = Color(0xFF141D2B)
-    val InkSecondary = Color(0xFF3A4759)
-    val Muted = Color(0xFF64748B)
+    val Ink = Color(0xFF111827)
+    val InkSecondary = Color(0xFF334155)
+    val Muted = Color(0xFF526075)
 }
 
 val VN_ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
-private val VN_NUMBER_FORMAT: NumberFormat = NumberFormat.getNumberInstance(Locale("vi", "VN"))
+private val VN_NUMBER_FORMAT: NumberFormat = NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN"))
 private val SQL_DT_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 private val DISPLAY_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private val DISPLAY_DATE_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm dd/MM")
@@ -246,7 +252,7 @@ fun RestCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
         shadowElevation = 0.dp
@@ -256,6 +262,104 @@ fun RestCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             content = content
         )
+    }
+}
+
+/**
+ * Unified FoodHub Royal Blue operational header across all 5 Restaurant merchant tabs.
+ * Enforces status-bar safe area and >=48dp touch targets (UI/UX Pro Max).
+ */
+@Composable
+fun RestTopHeader(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(RestColors.Blue, RestColors.BlueDark)
+                )
+            )
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        content = content
+    )
+}
+
+@Composable
+fun RestHeaderIconButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(Color.White.copy(alpha = 0.16f))
+    ) {
+        content()
+    }
+}
+
+@Composable
+fun RestEmptyStateCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    actionLabel: String? = null,
+    onActionClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    RestCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(CircleShape)
+                    .background(RestColors.BlueSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = RestColors.Blue, modifier = Modifier.size(24.dp))
+            }
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = RestColors.Ink,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitle,
+                fontSize = 13.sp,
+                color = RestColors.Muted,
+                textAlign = TextAlign.Center
+            )
+            if (!actionLabel.isNullOrBlank() && onActionClick != null) {
+                Spacer(Modifier.height(2.dp))
+                OutlinedButton(
+                    onClick = onActionClick,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, RestColors.Blue),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(actionLabel, color = RestColors.Blue, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
     }
 }
 

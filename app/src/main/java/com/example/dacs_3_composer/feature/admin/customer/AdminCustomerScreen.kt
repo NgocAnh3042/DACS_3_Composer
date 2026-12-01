@@ -47,6 +47,7 @@ fun AdminCustomerScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             Column {
                 // 1. Phần TopBar tiêu đề gốc kèm nút thêm mới

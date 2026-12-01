@@ -80,4 +80,19 @@ class ShipperDispatchStateTest {
         // Empty list returns null
         assertNull(resolveSelectedPreviewOrder(emptyList(), "201"))
     }
+
+    @Test
+    fun resolveActiveDeliveryOrders_supportsBatchUpToTwoOwnedOrders() {
+        val orders = listOf(
+            sampleOrder(id = "301", status = OrderStatus.ACCEPTED.name, shipperId = ""),
+            sampleOrder(id = "302", status = OrderStatus.SHIPPING.name, shipperId = "driver_uid_1"),
+            sampleOrder(id = "303", status = OrderStatus.ACCEPTED.name, shipperId = "driver_uid_other"),
+            sampleOrder(id = "304", status = OrderStatus.ACCEPTED.name, shipperId = "driver_uid_1"),
+            sampleOrder(id = "305", status = OrderStatus.ACCEPTED.name, shipperId = "driver_uid_1")
+        )
+
+        val activeBatch = resolveActiveDeliveryOrders(orders, currentShipperId = "driver_uid_1")
+        assertEquals(listOf("302", "304"), activeBatch.map { it.id })
+        assertEquals("302", resolveActiveDeliveryOrder(orders, currentShipperId = "driver_uid_1")?.id)
+    }
 }

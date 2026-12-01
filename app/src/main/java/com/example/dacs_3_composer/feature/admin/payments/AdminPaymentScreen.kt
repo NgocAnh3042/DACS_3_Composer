@@ -122,22 +122,37 @@ fun AdminPaymentScreen() {
     val pendingRefundCount = refundRequests.count { it.status in setOf("PENDING_REVIEW", "APPROVED") }
 
     Scaffold(
-        containerColor = BgSoft,
+        containerColor = com.example.dacs_3_composer.feature.admin.components.AdminBackground,
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Giao dịch & Đối soát Đối tác", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                        Text("Sổ thu hộ, hoàn tiền, chi trả nhà hàng & công nợ shipper", fontSize = 12.sp, color = Color.Gray)
+            com.example.dacs_3_composer.feature.admin.components.AdminTopHeader {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Thanh toán & Đối soát", fontWeight = FontWeight.Bold, fontSize = 19.sp, color = Color.White)
+                        Text(
+                            "Giao dịch, hoàn tiền, chi trả quán & công nợ shipper",
+                            fontSize = 12.sp,
+                            color = Color.White.copy(alpha = 0.86f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                },
-                actions = {
-                    IconButton(onClick = { loadData() }, enabled = !isLoading) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Làm mới", tint = AdminBlue)
+                    com.example.dacs_3_composer.feature.admin.components.AdminHeaderIconButton(
+                        onClick = { loadData() },
+                        enabled = !isLoading
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        } else {
+                            Icon(Icons.Default.Refresh, contentDescription = "Làm mới", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
-            )
+                }
+            }
         }
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {

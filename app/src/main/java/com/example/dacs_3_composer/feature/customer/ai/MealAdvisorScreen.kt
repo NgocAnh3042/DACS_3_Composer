@@ -1,5 +1,11 @@
 package com.example.dacs_3_composer.feature.customer.ai
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -19,6 +25,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
@@ -33,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -81,7 +89,41 @@ fun MealAdvisorScreen(
     val last = turns.lastOrNull()
     val busy = last != null && last.answer == null && last.error == null
     val list = rememberLazyListState()
+    val context = LocalContext.current
     var showBudget by rememberSaveable { mutableStateOf(false) }
+
+    // 3.1 Vietnamese Voice Ordering Launcher (native Android RecognizerIntent -> AI Ordering Agent)
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                viewModel.setMessage(spoken)
+                viewModel.send(spoken)
+            }
+        }
+    }
+
+    fun launchVietnameseVoiceOrder() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
+            putExtra(
+                RecognizerIntent.EXTRA_PROMPT,
+                if (staff) "Nói câu hỏi vận hành FoodHub..." else "Nói món cần đặt (VD: Đặt 1 phần bún bò dưới 50k)..."
+            )
+        }
+        runCatching { voiceLauncher.launch(intent) }
+            .onFailure {
+                Toast.makeText(context, "Thiết bị hiện chưa cài dịch vụ nhận diện giọng nói tiếng Việt.", Toast.LENGTH_LONG).show()
+            }
+    }
 
     LaunchedEffect(turns.size, busy) {
         if (turns.isNotEmpty()) list.animateScrollToItem(turns.size)
@@ -154,9 +196,20 @@ fun MealAdvisorScreen(
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalIconButton(
+                            onClick = { launchVietnameseVoiceOrder() },
+                            enabled = !busy,
+                            modifier = Modifier.size(48.dp).testTag("meal_voice_input_btn"),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = SoftBlue,
+                                contentColor = Blue
+                            )
+                        ) {
+                            Icon(Icons.Filled.Mic, contentDescription = "Đặt món bằng giọng nói tiếng Việt")
+                        }
                         OutlinedTextField(
                             value = message, onValueChange = viewModel::setMessage,
-                            placeholder = { Text(if (staff) "Nhắn cho FoodHub AI…" else "Nhắn tìm món hoặc đặt đơn (vd: Đặt 2 ly trà sữa)…", color = Secondary) },
+                            placeholder = { Text(if (staff) "Nhắn hoặc nói cho FoodHub AI…" else "Nhắn hoặc bấm micro để đặt món…", color = Secondary) },
                             modifier = Modifier.weight(1f).testTag("meal_chat_input"), maxLines = 3,
                             shape = RoundedCornerShape(18.dp),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -198,6 +251,13 @@ fun MealAdvisorScreen(
                             }
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (!staff) {
+                                    AssistChip(
+                                        onClick = { launchVietnameseVoiceOrder() },
+                                        enabled = !busy,
+                                        leadingIcon = { Icon(Icons.Filled.Mic, contentDescription = null, tint = Blue, modifier = Modifier.size(16.dp)) },
+                                        label = { Text("Đặt bằng giọng nói", color = Blue, fontWeight = FontWeight.SemiBold) },
+                                        colors = AssistChipDefaults.assistChipColors(containerColor = SoftBlue)
+                                    )
                                     AssistChip(
                                         onClick = { viewModel.reorderLastOrder() },
                                         enabled = !busy,

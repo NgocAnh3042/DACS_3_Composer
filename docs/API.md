@@ -155,7 +155,27 @@ Server dùng DB/cấu hình để tính lại đơn giá, tổng món, phí giao
 
 Server chuẩn hóa về chữ thường. Khách chỉ có nhánh hủy; quán, driver và admin có kiểm tra quyền tương ứng, nhưng chưa có state machine chặt cho tất cả trạng thái.
 
-## 5. Chẩn đoán mã lỗi
+## 5. Endpoint bổ sung Giai đoạn 1 (01/12/2026)
+
+| Endpoint | Phương thức | Quyền | Mô tả |
+| --- | --- | --- | --- |
+| `platform-categories` | `GET` | Đã đăng nhập | Danh mục nền tảng (`admin` thấy cả mục đang ẩn, vai trò khác chỉ thấy `is_active = 1`) kèm `dishCount`. |
+| `platform-categories` / `platform-categories/{id}` | `POST`, `PATCH`, `DELETE` | `admin` | Tạo (tự sinh slug tiếng Việt), sửa tên/thứ tự/ảnh/ẩn-hiện và xóa danh mục nền tảng (gỡ liên kết `dishes.platform_category_id = NULL` an toàn). |
+| `stores/mine/vouchers` / `stores/mine/vouchers/{id}` | `GET`, `POST`, `PATCH`, `DELETE` | `seller` (`canManageStore` hoặc `canManageMenu`) | Quản lý mã khuyến mãi riêng của cửa hàng; server luôn ép `store_id = ownStoreId` và `funding_source = 'merchant'` để hạch toán đúng bên chịu chi phí giảm giá. |
+| `orders/{id}` (`status=COMPLETED`) | `PATCH` | `driver` được gán / `admin` | Hỗ trợ trường tùy chọn `proofImageUrl` (Cloudinary HTTPS URL) lưu vào `deliveries.proof_image_url` và `proof_uploaded_at`. `GET /orders` trả thêm `proofImageUrl`, `proofUploadedAt`. |
+| `deliveries/{orderId}/proof` | `POST` | `driver` được gán / `admin` | Đính kèm/cập nhật ảnh bằng chứng giao hàng (POD) cho đơn đang `SHIPPING` hoặc `COMPLETED`. |
+
+## 6. Endpoint & Hành vi bổ sung Giai đoạn 2 (01/12/2026)
+
+| Endpoint | Phương thức | Quyền | Mô tả |
+| --- | --- | --- | --- |
+| `stores/mine/copilot` | `GET` | `seller` (`canManageStore`/`canViewFinance`/`canManageMenu`) | **AI Trợ lý Vận hành Nhà hàng (Merchant Copilot)**: phân tích 30 ngày gần nhất (KPI doanh thu, tỷ lệ hủy, đánh giá trung bình), khung giờ cao điểm (`peakHours`), lý do hủy hàng đầu, món đánh giá thấp (`<= 3.8★`), món tạm hết hàng, đánh giá chưa trả lời kèm 3 mẫu phản hồi tiếng Việt (`warm`, `apologetic`, `concise`) và danh sách gợi ý hành động (`insights`). Hỗ trợ `?days=7..90`. |
+| `stores/mine/copilot/reply-draft` | `POST` | `seller` (chủ quán / nhân viên quán) | Sinh 3 mẫu trả lời tiếng Việt (`warm`, `apologetic`, `concise`) cho một đánh giá cụ thể (`reviewId` hoặc `rating`/`comment`/`customerName`). |
+| `deliveries/{orderId}/accept` | `POST` | `driver` | Hỗ trợ **Ghép đơn (Batch Delivery tối đa 2 đơn gần tuyến)**: khi tài xế đang giao 1 đơn, cho phép nhận thêm đơn thứ 2 nếu cùng cửa hàng hoặc điểm lấy món cách nhau `<= 2.5 km` và điểm giao cách nhau `<= 4.0 km` (Haversine). Từ chối `409 DRIVER_BATCH_LIMIT_REACHED` ở đơn thứ 3 và `409 BATCH_ROUTE_TOO_FAR` nếu lệch tuyến. Chỉ chuyển `drivers.work_status` về `available` khi hoàn tất hết các đơn đang ghép. |
+| `device-tokens/unregister` & `DELETE device-tokens` | `POST`, `DELETE` | Đã đăng nhập | Gỡ mã FCM của thiết bị khỏi tài khoản hiện tại khi đăng xuất để tránh nhận nhầm thông báo của tài khoản trước đó. |
+| `notifications/test` | `POST` | Đã đăng nhập | Gửi một thông báo đẩy FCM HTTP v1 ưu tiên cao (`priority=HIGH`, kênh `foodhub_alerts_v2`) trực tiếp về thiết bị thật của tài khoản gọi API và trả chẩn đoán số thiết bị nhận (`tokensFound`, `sent`, `failed`, `pruned`). |
+
+## 7. Chẩn đoán mã lỗi
 
 | HTTP | Thường cần kiểm tra |
 | --- | --- |

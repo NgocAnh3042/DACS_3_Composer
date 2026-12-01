@@ -292,6 +292,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
   assigned_at DATETIME NULL, accepted_at DATETIME NULL, picked_up_at DATETIME NULL, delivered_at DATETIME NULL,
   otp_hash VARCHAR(128) NULL, otp_expires_at DATETIME NULL, otp_attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   otp_verified_at DATETIME NULL, otp_override_reason VARCHAR(255) NULL,
+  proof_image_url VARCHAR(1024) NULL, proof_uploaded_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY(id), UNIQUE KEY uq_delivery_order(order_id), KEY ix_deliveries_driver_status(driver_id,status),
   CONSTRAINT fk_delivery_order FOREIGN KEY(order_id) REFERENCES orders(id) ON DELETE CASCADE,

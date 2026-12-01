@@ -101,34 +101,46 @@ fun AdminDashboardContent(
 
     Scaffold(
         containerColor = AdminBackground,
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Quản trị Tài chính FoodHub", color = AdminInk, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            AdminTopHeader {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "Quản trị FoodHub",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 19.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Text(
                             text = if (data.lastUpdated.isBlank()) "Tổng hợp trực tiếp từ máy chủ" else "Cập nhật lúc ${data.lastUpdated}",
-                            color = AdminMuted,
-                            fontSize = 11.sp
+                            color = Color.White.copy(alpha = 0.86f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                },
-                actions = {
-                    IconButton(onClick = { showExportDialog = true }) {
-                        Icon(Icons.Default.Download, "Xuất báo cáo CSV", tint = AdminBlue)
+                    AdminHeaderIconButton(onClick = { showExportDialog = true }) {
+                        Icon(Icons.Default.Download, "Xuất báo cáo CSV", tint = Color.White, modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onRefresh, enabled = !data.isLoading) {
-                        Icon(Icons.Default.Refresh, "Làm mới", tint = AdminBlue)
+                    AdminHeaderIconButton(onClick = onRefresh, enabled = !data.isLoading) {
+                        if (data.isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        } else {
+                            Icon(Icons.Default.Refresh, "Làm mới", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
                     }
-                    IconButton(onClick = onChat) {
-                        Icon(Icons.Default.ChatBubbleOutline, "Hộp thư hỗ trợ", tint = AdminBlue)
+                    AdminHeaderIconButton(onClick = onChat) {
+                        Icon(Icons.Default.ChatBubbleOutline, "Hộp thư hỗ trợ", tint = Color.White, modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onProfile) {
-                        Icon(Icons.Default.AccountCircle, "Cá nhân quản trị", tint = AdminBlue)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
-            )
+                }
+            }
         }
     ) { padding ->
         LazyColumn(

@@ -1,5 +1,7 @@
 # Triển khai API lên Alwaysdata
 
+**Đồng bộ Giai đoạn 1 & Giai đoạn 2 lên TiDB Cloud + Alwaysdata (01/12/2026):** đã sao lưu DDL/số dòng TiDB + tệp PHP hiện hành vào `/home/chinh/private/foodhub/backups/phase12-20261201-041923` và `/home/chinh/private/foodhub/backups/phase12-20261201-042232` (giữ nguyên `/home/chinh/private/foodhub/config.local.php`). Đã áp dụng an toàn migration cộng thêm `20261201_phase1_pod_and_categories.sql` lên TiDB Cloud `food_delivery_app` (thêm `deliveries.proof_image_url`, `deliveries.proof_uploaded_at`; giữ nguyên `57` bảng và 100% số dòng `users=23, stores=15, dishes=129, orders=23, payments=23, vouchers=8, deliveries=23`). Đã đồng bộ nguyên tử **6 tệp PHP** (`domain/CatalogVoucherService.php`, `domain/MerchantCopilotService.php`, `domain/OrderDomainService.php`, `domain/OrderLifecycleService.php`, `tools/cron-maintenance.php`, `api/index.php`) với `php -l` và SHA-256 đạt 100%, xóa cache cũ, chạy kiểm tra CLI `tools/cron-maintenance.php --dry-run` thành công (`ok: true`), chặn HTTP `403` cho `tools/cron-maintenance.php`, và xác minh live HTTPS `200 OK` cho đủ 4 vai trò (`verify-live-upgrade.py` + `platform-categories`, `stores/mine/vouchers`, `stores/mine/copilot` dữ liệu thật Nhà hàng AnChin, `orders` kèm `proofImageUrl`/`proofUploadedAt`). **Lưu ý:** tác vụ định kỳ trên dashboard Alwaysdata (**Scheduled tasks**) cần người dùng thêm 1 dòng lệnh `*/5 * * * *` theo hướng dẫn bên dưới (SSH không tự tạo mục Scheduled task trên bảng điều khiển web Alwaysdata).
+
 **Đồng bộ Tối ưu Tốc độ API PHP + TiDB Cloud (30/11/2026):** đã sao lưu vào `/home/chinh/private/foodhub/backups/perf-20261130-054437`, đồng bộ nguyên tử **5 tệp PHP** (`database/connection.php`, `domain/DomainException.php`, `domain/DishOptionService.php`, `domain/OrderDomainService.php`, `api/index.php`) với `php -l` và SHA-256 đạt 100%. Đã loại bỏ 8–14 truy vấn `information_schema` mỗi request qua `SchemaInspector` disk cache, thêm lazy autoloading, gom batch truy vấn tùy chọn món, cache JWT/TLS và lớp cache đọc ngắn hạn có hủy tức thì khi ghi (`live-orders`, `live-avail`, `live-driver`, `live-finance`) trước bước mở kết nối TiDB Cloud. Kết quả đo trực tiếp HTTPS (kết nối mới từ VN → Paris Alwaysdata): `/admin/finance/summary` **4.602ms → 616ms (-86,6%)**, `/orders` (Shipper) **4.173ms → 658ms (-84,2%)**, `/orders` (Customer) **3.523ms → 665ms (-81,1%)**, `/drivers/me/ledger` **3.079ms → 610ms (-80,2%)**, `/orders/available` **2.762ms → 602ms (-78,2%)**, `/drivers/me` **2.581ms → 626ms (-75,7%)**; toàn bộ kiểm tra `verify-live-upgrade.py` cho 4 vai trò đạt `200 OK`.
 
 **Đồng bộ Sàn Chọn Đơn Shipper (`OrderDomainService.php`, `OrderLifecycleService.php` — 30/11/2026):** đã sao lưu vào `/home/chinh/private/foodhub/backups/shipper-dispatch-20261130-050101`, đồng bộ nguyên tử 2 tệp PHP (`php -l` và SHA-256 đạt 100%) bổ sung `restaurantAddress`, `distanceKm`, `estimatedMinutes` cho `GET /orders/available` & `GET /orders/{id}` và thông báo khóa nhận đơn `409`; đã xác minh live HTTPS (`verify-live-upgrade.py`) đạt `200 OK` cho đủ 4 vai trò.
@@ -68,3 +70,18 @@ python .\backenddd\deploy\alwaysdata.py deploy
 7. Cập nhật trạng thái thực tế trong SESSION_HANDOFF/README/LOCAL_SETUP. Không dừng XAMPP/ngrok trước khi hoàn tất chuyển đổi hoặc nếu chúng đang phục vụ tác vụ khác của người dùng.
 
 CLI PHP chỉ dùng chuẩn bị bundle trên máy; sau triển khai, hosting tự chạy API, không cần mở XAMPP/ngrok/máy tính. Firebase Authentication, FCM, RTDB và Cloudinary giữ nguyên chức năng.
+
+## Tác vụ định kỳ tự động (Alwaysdata Scheduled Tasks / Cron — 01/12/2026)
+
+File `backenddd/tools/cron-maintenance.php` chạy thuần CLI (tự chặn HTTP với mã `403`, bị `.htaccess` chặn truy cập web) và thực hiện 3 tác vụ bảo trì an toàn mỗi 5 phút:
+
+1. **Điều phối đơn hẹn giờ (`ScheduledOrderDispatcher`)**: chuyển các đơn `is_scheduled = 1` đến hạn sang hàng chờ xác nhận của quán và gửi FCM.
+2. **Hết hạn đơn chờ thanh toán (`pending_payment` quá 30 phút)**: tự hủy đơn quá hạn với lý do `Quá hạn thanh toán trực tuyến (tự động hủy)`, chuyển `payments.status = 'failed'`, và hoàn lại `vouchers.used_count` + `voucher_usages` có kiểm tra chống lặp.
+3. **Mở lại tự động quán & món hết thời gian tạm nghỉ**: tự đặt `stores.closed_until = NULL`, `dishes.paused_until = NULL` và `dishes.is_available = 1` khi đã quá mốc hẹn mở lại.
+
+Cấu hình trên Alwaysdata Dashboard (**Scheduled tasks → Add a scheduled task**):
+
+- **Command**: `/usr/bin/php /home/chinh/www/food-delivery-api/tools/cron-maintenance.php`
+- **Frequency**: `*/5 * * * *` (mỗi 5 phút)
+- Có thể chạy kiểm tra thử qua SSH bằng `--dry-run` (không ghi DB): `php /home/chinh/www/food-delivery-api/tools/cron-maintenance.php --dry-run`
+- Tuỳ chỉnh số phút hết hạn thanh toán: `--expire-minutes=30` (mặc định `30`, giới hạn `5..1440`).

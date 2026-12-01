@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,13 +17,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -125,9 +129,8 @@ fun RestaurantHomeScreen(
         modifier = modifier
             .fillMaxSize()
             .background(RestColors.Bg)
-            .statusBarsPadding()
     ) {
-        // A. THANH ĐẦU GỌN, THỰC DỤNG (Tên quán, trạng thái, Tin nhắn, Trợ giúp, Làm mới)
+        // A. THANH ĐẦU FOODHUB BLUE MERCHANT COCKPIT (Tên quán, trạng thái live, Tin nhắn, Trợ giúp, Làm mới)
         OverviewTopHeader(
             store = store,
             lastSyncedAt = state.lastSyncedAt,
@@ -137,8 +140,6 @@ fun RestaurantHomeScreen(
             onHelpClick = onOpenHelpAssistant,
             onRefreshClick = { workspaceViewModel.refreshNow() }
         )
-
-        HorizontalDivider(color = RestColors.Divider)
 
         if (state.isInitialLoading && store == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -175,14 +176,16 @@ fun RestaurantHomeScreen(
                             WorkQueueTile(
                                 label = "Đơn mới",
                                 count = counts.newCount,
+                                icon = Icons.Default.NotificationsActive,
                                 accentColor = if (counts.newCount > 0) RestColors.Amber else RestColors.Ink,
                                 badgeBg = if (counts.newCount > 0) RestColors.AmberSoft else RestColors.SurfaceSubtle,
                                 onClick = { onOpenOrders(RestaurantOrderGroup.NEW, null) },
                                 modifier = Modifier.weight(1f)
                             )
                             WorkQueueTile(
-                                label = "Đang chuẩn bị",
+                                label = "Đang làm",
                                 count = counts.preparingCount,
+                                icon = Icons.Default.OutdoorGrill,
                                 accentColor = if (counts.preparingCount > 0) RestColors.Blue else RestColors.Ink,
                                 badgeBg = if (counts.preparingCount > 0) RestColors.BlueSoft else RestColors.SurfaceSubtle,
                                 onClick = { onOpenOrders(RestaurantOrderGroup.PREPARING, null) },
@@ -191,6 +194,7 @@ fun RestaurantHomeScreen(
                             WorkQueueTile(
                                 label = "Chờ bàn giao",
                                 count = counts.handoverCount,
+                                icon = Icons.Default.Inventory2,
                                 accentColor = if (counts.handoverCount > 0) RestColors.Green else RestColors.Ink,
                                 badgeBg = if (counts.handoverCount > 0) RestColors.GreenSoft else RestColors.SurfaceSubtle,
                                 onClick = { onOpenOrders(RestaurantOrderGroup.HANDOVER, null) },
@@ -256,13 +260,11 @@ fun RestaurantHomeScreen(
 
                 if (state.topDishes.isEmpty()) {
                     item {
-                        RestCard {
-                            Text(
-                                text = "Chưa có dữ liệu món hoàn tất để thống kê bán chạy.",
-                                fontSize = 13.sp,
-                                color = RestColors.Muted
-                            )
-                        }
+                        RestEmptyStateCard(
+                            icon = Icons.Default.TrendingUp,
+                            title = "Chưa có thống kê món bán chạy",
+                            subtitle = "Các món thuộc đơn giao thành công sẽ tự động được xếp hạng tại đây."
+                        )
                     }
                 } else {
                     item {
@@ -306,107 +308,112 @@ private fun OverviewTopHeader(
     onHelpClick: () -> Unit,
     onRefreshClick: () -> Unit
 ) {
-    Surface(color = RestColors.Surface, modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    RestTopHeader {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.20f))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.80f), CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(RestColors.BlueSoft),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val img = store?.avatarUrl?.takeIf { it.isNotBlank() } ?: store?.coverImage.orEmpty()
-                    if (img.isNotBlank()) {
-                        AsyncImage(
-                            model = img,
-                            contentDescription = "Ảnh quán",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(Icons.Default.Storefront, contentDescription = null, tint = RestColors.Blue, modifier = Modifier.size(22.dp))
-                    }
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = store?.name?.ifBlank { "Cửa hàng của tôi" } ?: "Cửa hàng của tôi",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = RestColors.Ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                val img = store?.avatarUrl?.takeIf { it.isNotBlank() } ?: store?.coverImage.orEmpty()
+                if (img.isNotBlank()) {
+                    AsyncImage(
+                        model = img,
+                        contentDescription = "Ảnh quán",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
-                    if (lastSyncedAt.isNotBlank()) {
-                        Text(
-                            text = "Cập nhật $lastSyncedAt (+07:00)",
-                            fontSize = 11.sp,
-                            color = RestColors.Muted
-                        )
-                    }
-                }
-
-                IconButton(onClick = onMessageClick, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Tin nhắn", tint = RestColors.InkSecondary)
-                }
-                IconButton(onClick = onHelpClick, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Trợ giúp", tint = RestColors.Blue)
-                }
-                IconButton(onClick = onRefreshClick, enabled = !isRefreshing, modifier = Modifier.size(44.dp)) {
-                    if (isRefreshing) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = RestColors.Blue)
-                    } else {
-                        Icon(Icons.Default.Refresh, contentDescription = "Làm mới", tint = RestColors.InkSecondary)
-                    }
+                } else {
+                    Icon(Icons.Default.Storefront, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             }
 
-            // Trạng thái nhận đơn thật + chạm để tạm ngừng / mở lại
-            if (store != null) {
-                val (bg, fg, icon) = when (store.operationalStatus.uppercase()) {
-                    "OPEN" -> Triple(RestColors.GreenSoft, RestColors.Green, Icons.Default.CheckCircle)
-                    "PAUSED", "CLOSED_MANUAL" -> Triple(RestColors.AmberSoft, RestColors.Amber, Icons.Default.PauseCircle)
-                    "ADMIN_LOCKED" -> Triple(RestColors.RedSoft, RestColors.Red, Icons.Default.Lock)
-                    else -> Triple(RestColors.SurfaceSubtle, RestColors.InkSecondary, Icons.Default.Schedule)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = store?.name?.ifBlank { "Cửa hàng của tôi" } ?: "Cửa hàng của tôi",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (lastSyncedAt.isNotBlank()) "Đồng bộ $lastSyncedAt (+07:00)" else "Không gian vận hành Nhà hàng",
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            RestHeaderIconButton(onClick = onMessageClick, contentDescription = "Tin nhắn") {
+                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Tin nhắn", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            RestHeaderIconButton(onClick = onHelpClick, contentDescription = "Trợ giúp") {
+                Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Trợ giúp", tint = Color.White, modifier = Modifier.size(21.dp))
+            }
+            RestHeaderIconButton(onClick = onRefreshClick, contentDescription = "Làm mới", enabled = !isRefreshing) {
+                if (isRefreshing) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                } else {
+                    Icon(Icons.Default.Refresh, contentDescription = "Làm mới", tint = Color.White, modifier = Modifier.size(21.dp))
                 }
-                Surface(
-                    onClick = onStatusClick,
-                    shape = RoundedCornerShape(10.dp),
-                    color = bg,
-                    border = BorderStroke(1.dp, fg.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            }
+        }
+
+        // Trạng thái nhận đơn thật + chạm để tạm ngừng / mở lại
+        if (store != null) {
+            val (dotColor, fg, icon) = when (store.operationalStatus.uppercase()) {
+                "OPEN" -> Triple(RestColors.Green, RestColors.Green, Icons.Default.CheckCircle)
+                "PAUSED", "CLOSED_MANUAL" -> Triple(RestColors.Amber, RestColors.Amber, Icons.Default.PauseCircle)
+                "ADMIN_LOCKED" -> Triple(RestColors.Red, RestColors.Red, Icons.Default.Lock)
+                else -> Triple(RestColors.InkSecondary, RestColors.InkSecondary, Icons.Default.Schedule)
+            }
+            Surface(
+                onClick = onStatusClick,
+                shape = RoundedCornerShape(12.dp),
+                color = Color.White,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-                        Text(
-                            text = store.operationalStatusLabel.ifBlank { if (store.isOpen) "Đang nhận đơn" else "Đang tạm nghỉ" },
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = fg,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (store.operationalStatus != "ADMIN_LOCKED") {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
+                    Text(
+                        text = store.operationalStatusLabel.ifBlank { if (store.isOpen) "Đang nhận đơn" else "Đang tạm nghỉ" },
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = fg,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (store.operationalStatus != "ADMIN_LOCKED") {
+                        Surface(
+                            color = fg.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
                             Text(
                                 text = if (store.isAcceptingImmediate) "Tạm nghỉ ▾" else "Mở lại ▾",
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = fg
+                                fontWeight = FontWeight.Bold,
+                                color = fg,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -420,6 +427,7 @@ private fun OverviewTopHeader(
 private fun WorkQueueTile(
     label: String,
     count: Int,
+    icon: ImageVector,
     accentColor: Color,
     badgeBg: Color,
     onClick: () -> Unit,
@@ -427,36 +435,59 @@ private fun WorkQueueTile(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 84.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.heightIn(min = 96.dp),
+        shape = RoundedCornerShape(16.dp),
         color = RestColors.Surface,
-        border = BorderStroke(1.dp, if (count > 0) accentColor.copy(alpha = 0.35f) else RestColors.Border)
+        border = BorderStroke(
+            width = if (count > 0) 1.5.dp else 1.dp,
+            color = if (count > 0) accentColor.copy(alpha = 0.45f) else RestColors.Border
+        )
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(badgeBg)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(if (count > 0) accentColor else RestColors.Border)
+            )
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(badgeBg)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = count.toString(),
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = accentColor
+                        )
+                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (count > 0) accentColor else RestColors.Muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 Text(
-                    text = count.toString(),
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = accentColor
+                    text = label,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = RestColors.InkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = RestColors.InkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -523,82 +554,170 @@ private fun TodayFinanceSummaryBlock(
     onOpenFinance: () -> Unit
 ) {
     val fin = state.financeOverview
-    RestCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text("Tóm tắt hôm nay", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = RestColors.Ink)
-                Text(
-                    text = if (fin != null) "Hoa hồng áp dụng: ${fin.activePolicy.commissionRatePercent}%" else "Dữ liệu từ sổ tài chính FoodHub",
-                    fontSize = 12.sp,
-                    color = RestColors.Muted
-                )
-            }
-            if (!state.financePermissionDenied) {
-                TextButton(onClick = onOpenFinance) {
-                    Text("Tài chính →", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = RestColors.Blue)
-                }
-            }
-        }
-
-        if (state.financePermissionDenied) {
-            Text(
-                text = "Tài khoản nhân viên hiện chưa được cấp quyền xem số liệu tài chính.",
-                fontSize = 13.sp,
-                color = RestColors.Muted
-            )
-        } else if (fin == null) {
-            Text(
-                text = "Đang tải số liệu tài chính hôm nay...",
-                fontSize = 13.sp,
-                color = RestColors.Muted
-            )
-        } else {
-            val today = fin.todaySummary
-            HorizontalDivider(color = RestColors.Divider)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MetricCell(
-                    label = "Tiền bán món",
-                    value = formatVnd(today.itemsGrossVnd),
-                    valueColor = RestColors.Ink,
-                    modifier = Modifier.weight(1f)
-                )
-                MetricCell(
-                    label = "Thực nhận dự kiến",
-                    value = formatVnd(today.netPayableVnd),
-                    valueColor = RestColors.Blue,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+    if (state.financePermissionDenied || fin == null) {
+        RestCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Đơn hoàn tất hôm nay: ${today.completedOrdersCount}",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = RestColors.InkSecondary
-                )
-                Text(
-                    text = "Chờ đối soát: ${formatVnd(fin.summary.totalRemainingPayableVnd)}",
-                    fontSize = 12.sp,
-                    color = RestColors.Muted
-                )
+                Text("Tóm tắt tài chính hôm nay", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = RestColors.Ink)
+                if (!state.financePermissionDenied) {
+                    TextButton(onClick = onOpenFinance) {
+                        Text("Tài chính", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = RestColors.Blue)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = RestColors.Blue, modifier = Modifier.size(18.dp))
+                    }
+                }
             }
-            if (today.legacyUnallocatedOrdersCount > 0) {
-                Text(
-                    text = "Ghi chú: Có ${today.legacyUnallocatedOrdersCount} đơn cũ chưa có snapshot hoa hồng (${formatVnd(today.legacyUnallocatedSubtotalVnd)}).",
-                    fontSize = 11.sp,
-                    color = RestColors.Amber
-                )
+            Text(
+                text = if (state.financePermissionDenied) {
+                    "Tài khoản nhân viên hiện chưa được cấp quyền xem số liệu tài chính."
+                } else {
+                    "Đang tải số liệu tài chính hôm nay..."
+                },
+                fontSize = 13.sp,
+                color = RestColors.Muted
+            )
+        }
+        return
+    }
+
+    val today = fin.todaySummary
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = RestColors.Surface,
+        border = BorderStroke(1.dp, RestColors.Border)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Hero FoodHub Blue header strip for immediate scanability
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(RestColors.Blue, RestColors.BlueDark)
+                        )
+                    )
+                    .clickable(onClick = onOpenFinance)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountBalanceWallet,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.90f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Thực nhận dự kiến hôm nay",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.90f)
+                            )
+                        }
+                        Surface(
+                            color = Color.White.copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "HH ${fin.activePolicy.commissionRatePercent}%",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = formatVnd(today.netPayableVnd),
+                            fontSize = 27.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Chi tiết",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFBFDBFE)
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Mở báo cáo tài chính",
+                                tint = Color(0xFFBFDBFE),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Secondary KPI breakdown strip
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MetricCell(
+                        label = "Tiền bán món",
+                        value = formatVnd(today.itemsGrossVnd),
+                        valueColor = RestColors.Ink,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricCell(
+                        label = "Chờ đối soát",
+                        value = formatVnd(fin.summary.totalRemainingPayableVnd),
+                        valueColor = RestColors.Amber,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Đơn hoàn tất hôm nay: ${today.completedOrdersCount} đơn",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = RestColors.InkSecondary
+                    )
+                    Text(
+                        text = "Đã chi trả: ${formatVnd(fin.summary.totalPaidVnd)}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = RestColors.Green
+                    )
+                }
+                if (today.legacyUnallocatedOrdersCount > 0) {
+                    Text(
+                        text = "Ghi chú: Có ${today.legacyUnallocatedOrdersCount} đơn cũ chưa có snapshot hoa hồng (${formatVnd(today.legacyUnallocatedSubtotalVnd)}).",
+                        fontSize = 11.sp,
+                        color = RestColors.Amber
+                    )
+                }
             }
         }
     }
@@ -660,6 +779,12 @@ private fun OperationalAlertRow(item: OperationalAlertItem) {
 
 @Composable
 private fun CompactTopDishRow(dish: TopDish) {
+    val (rankBg, rankFg) = when (dish.rank) {
+        1 -> RestColors.Blue to Color.White
+        2 -> RestColors.BlueSoft to RestColors.Blue
+        3 -> RestColors.AmberSoft to RestColors.Amber
+        else -> RestColors.SurfaceSubtle to RestColors.Muted
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -667,23 +792,37 @@ private fun CompactTopDishRow(dish: TopDish) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = "#${dish.rank}",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (dish.rank == 1) RestColors.Blue else RestColors.Muted,
-            modifier = Modifier.width(24.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(rankBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "#${dish.rank}",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = rankFg
+            )
+        }
         if (dish.imageUrl.isNotBlank()) {
             AsyncImage(
                 model = dish.imageUrl,
                 contentDescription = dish.dishName,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, RestColors.Border, RoundedCornerShape(10.dp))
             )
         } else {
             Box(
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(RestColors.SurfaceSubtle),
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(RestColors.SurfaceSubtle)
+                    .border(1.dp, RestColors.Border, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.Restaurant, contentDescription = null, tint = RestColors.Muted, modifier = Modifier.size(18.dp))
@@ -692,18 +831,21 @@ private fun CompactTopDishRow(dish: TopDish) {
         Text(
             text = dish.dishName,
             fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             color = RestColors.Ink,
             modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Text(
-            text = "${dish.ordersCount} phần",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = RestColors.InkSecondary
-        )
+        Surface(color = RestColors.SurfaceSubtle, shape = RoundedCornerShape(8.dp)) {
+            Text(
+                text = "${dish.ordersCount} phần",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = RestColors.InkSecondary,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
     }
 }
 

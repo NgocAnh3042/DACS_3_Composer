@@ -55,16 +55,16 @@ fun ShipperOrdersScreen(
     val context = LocalContext.current
     val isReadyToWork by viewModel.isReadyToWork.collectAsState()
     val availableOrders by viewModel.availableOrders.collectAsState()
-    val activeDeliveryOrder by viewModel.activeDeliveryOrder.collectAsState()
+    val activeDeliveryOrders by viewModel.activeDeliveryOrders.collectAsState()
     val historyOrders by viewModel.historyOrders.collectAsState()
     val acceptingOrderId by viewModel.acceptingOrderId.collectAsState()
     val dispatchNotice by viewModel.dispatchNotice.collectAsState()
 
-    var selectedTab by remember { mutableIntStateOf(if (activeDeliveryOrder != null) 1 else 0) }
+    var selectedTab by remember { mutableIntStateOf(if (activeDeliveryOrders.isNotEmpty()) 1 else 0) }
     var selectedFilter by remember { mutableStateOf(AvailableOrderFilter.ALL) }
     val tabs = listOf(
         "Đơn chờ (${availableOrders.size})",
-        if (activeDeliveryOrder != null) "Đang giao (1)" else "Đang giao",
+        if (activeDeliveryOrders.isNotEmpty()) "Đang giao (${activeDeliveryOrders.size}/2)" else "Đang giao",
         "Lịch sử"
     )
 
@@ -210,7 +210,7 @@ fun ShipperOrdersScreen(
                         contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        if (!isReadyToWork) {
+                        if (!isReadyToWork && activeDeliveryOrders.isEmpty()) {
                             item(key = "orders-offline-card") {
                                 ShipperPanel(
                                     modifier = Modifier
@@ -258,12 +258,16 @@ fun ShipperOrdersScreen(
                                 }
                             }
                         } else {
-                            if (activeDeliveryOrder != null) {
+                            if (activeDeliveryOrders.isNotEmpty()) {
+                                val atLimit = activeDeliveryOrders.size >= 2
                                 item(key = "orders-active-warning") {
                                     Surface(
-                                        color = ShipperColors.CodAmberBg,
+                                        color = if (atLimit) ShipperColors.CodAmberBg else ShipperColors.PrimarySoft,
                                         shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, ShipperColors.CodAmber.copy(alpha = 0.25f)),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (atLimit) ShipperColors.CodAmber.copy(alpha = 0.25f) else ShipperColors.Primary.copy(alpha = 0.25f)
+                                        ),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp)
@@ -276,14 +280,18 @@ fun ShipperOrdersScreen(
                                             Icon(
                                                 imageVector = Icons.Default.Info,
                                                 contentDescription = null,
-                                                tint = ShipperColors.CodAmber,
+                                                tint = if (atLimit) ShipperColors.CodAmber else ShipperColors.Primary,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Text(
-                                                text = "Bạn đang thực hiện 1 chuyến giao. Hoàn tất đơn hiện tại trước khi nhận thêm đơn mới.",
+                                                text = if (atLimit) {
+                                                    "Đã đủ tối đa 2/2 đơn ghép. Hoàn tất 1 đơn trước khi nhận thêm đơn mới."
+                                                } else {
+                                                    "Đang giao 1/2 đơn — bạn có thể ghép thêm tối đa 1 đơn gần tuyến (cùng quán hoặc lấy món ≤ 2,5 km & giao ≤ 4 km)."
+                                                },
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,
-                                                color = ShipperColors.CodAmber
+                                                color = if (atLimit) ShipperColors.CodAmber else ShipperColors.Primary
                                             )
                                         }
                                     }
@@ -361,7 +369,7 @@ fun ShipperOrdersScreen(
                                             }
                                         },
                                         isAccepting = acceptingOrderId == order.id,
-                                        canAccept = activeDeliveryOrder == null
+                                        canAccept = activeDeliveryOrders.size < 2
                                     )
                                 }
                             }
@@ -370,18 +378,74 @@ fun ShipperOrdersScreen(
                 }
 
                 1 -> {
-                    // --- TAB 1: ĐANG GIAO ---
+                    // --- TAB 1: ĐANG GIAO (HỖ TRỢ GHÉP TỐI ĐA 2 ĐƠN) ---
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        if (activeDeliveryOrder != null) {
-                            item(key = "active-order-card") {
-                                ActiveDeliveryCard(
-                                    order = activeDeliveryOrder!!,
-                                    onDetailClick = { onNavigateToDetail(activeDeliveryOrder!!.id) }
-                                )
+                        if (activeDeliveryOrders.isNotEmpty()) {
+                            if (activeDeliveryOrders.size == 2) {
+                                item(key = "active-batch-banner") {
+                                    Surface(
+                                        color = ShipperColors.PrimarySoft,
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, ShipperColors.Primary.copy(alpha = 0.25f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.LocalShipping,
+                                                contentDescription = null,
+                                                tint = ShipperColors.Primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Đang ghép 2/2 đơn gần tuyến — nhấn vào từng đơn để xem lộ trình, cập nhật trạng thái hoặc chụp ảnh bàn giao.",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = ShipperColors.Primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            itemsIndexed(activeDeliveryOrders, key = { idx, o -> "active-${o.id}-$idx" }) { idx, activeOrder ->
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Chuyến ${idx + 1}/${activeDeliveryOrders.size}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ShipperColors.Primary,
+                                        modifier = Modifier.padding(horizontal = 20.dp)
+                                    )
+                                    ActiveDeliveryCard(
+                                        order = activeOrder,
+                                        onDetailClick = { onNavigateToDetail(activeOrder.id) }
+                                    )
+                                }
+                            }
+                            if (activeDeliveryOrders.size == 1) {
+                                item(key = "active-find-batch-cta") {
+                                    OutlinedButton(
+                                        onClick = { selectedTab = 0 },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .height(48.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, ShipperColors.Primary),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ShipperColors.Primary)
+                                    ) {
+                                        Text("Tìm thêm 1 đơn ghép gần tuyến (1/2)", fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                             }
                         } else {
                             item(key = "orders-empty-active") {

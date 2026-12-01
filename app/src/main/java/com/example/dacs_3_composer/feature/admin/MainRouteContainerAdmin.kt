@@ -1,15 +1,15 @@
 package com.example.dacs_3_composer.feature.admin
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavType
@@ -21,10 +21,16 @@ import androidx.navigation.navArgument
 import com.example.dacs_3_composer.core.ui.FoodHubAiFab
 import com.example.dacs_3_composer.feature.admin.analytics.AdminAnalyticsScreen
 import com.example.dacs_3_composer.feature.admin.complaint.AdminComplaintScreen
+import com.example.dacs_3_composer.feature.admin.components.AdminBlue
+import com.example.dacs_3_composer.feature.admin.components.AdminBlueSoft
+import com.example.dacs_3_composer.feature.admin.components.AdminBorder
+import com.example.dacs_3_composer.feature.admin.components.AdminMuted
+import com.example.dacs_3_composer.feature.admin.components.AdminSecondary
 import com.example.dacs_3_composer.feature.admin.components.AdminTheme
 import com.example.dacs_3_composer.feature.admin.customer.AdminCustomerScreen
 import com.example.dacs_3_composer.feature.admin.payments.AdminPaymentScreen
 import com.example.dacs_3_composer.feature.admin.profile.AdminProfileScreen
+import com.example.dacs_3_composer.feature.admin.settings.AdminPlatformCategoriesScreen
 import com.example.dacs_3_composer.feature.admin.settings.AdminPromotionScreen
 import com.example.dacs_3_composer.feature.admin.settings.AdminPromotionViewModel
 import com.example.dacs_3_composer.feature.chat.ChatDetailScreen
@@ -70,39 +76,46 @@ private fun AdminRouteContent(
         },
         contentWindowInsets = WindowInsets(0.dp),
         bottomBar = {
-            if (route != "foodhub_support" && route != "admin_messages" && route?.startsWith("admin_chat/") != true) {
-                NavigationBar(
-                    modifier = Modifier.clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
-                    containerColor = Color.White,
-                    tonalElevation = 8.dp
+            val topRoutes = remember { navigationItems.mapTo(mutableSetOf()) { it.route } }
+            if (route in topRoutes) {
+                Surface(
+                    color = Color.White,
+                    shadowElevation = 6.dp,
+                    border = BorderStroke(1.dp, AdminBorder)
                 ) {
-                    navigationItems.forEach { item ->
-                        val isSelected = route == item.route
-                        NavigationBarItem(
-                            selected = isSelected,
-                            onClick = { openTab(item.route) },
-                            icon = {
-                                Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = item.title,
-                                    modifier = Modifier.size(22.dp)
+                    NavigationBar(
+                        containerColor = Color.White,
+                        tonalElevation = 0.dp
+                    ) {
+                        navigationItems.forEach { item ->
+                            val isSelected = route == item.route
+                            NavigationBarItem(
+                                selected = isSelected,
+                                onClick = { openTab(item.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = item.icon,
+                                        contentDescription = item.title,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = item.title,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = AdminBlue,
+                                    selectedTextColor = AdminBlue,
+                                    indicatorColor = AdminBlueSoft,
+                                    unselectedIconColor = AdminMuted,
+                                    unselectedTextColor = AdminSecondary
                                 )
-                            },
-                            label = {
-                                Text(
-                                    text = item.title,
-                                    fontSize = 11.sp,
-                                    maxLines = 1
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                selectedTextColor = Color(0xFF2159BC),
-                                indicatorColor = Color(0xFF2159BC),
-                                unselectedIconColor = Color(0xFFC4C7C5),
-                                unselectedTextColor = Color(0xFF727785)
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -145,9 +158,13 @@ private fun AdminRouteContent(
                     onNavigateToOverview = { openTab(NavigationAdmin.Overview.route) },
                     onNavigateToUsers = { openTab(NavigationAdmin.Customers.route) },
                     onNavigateToPromotions = { navController.navigate(NavigationAdmin.Promotions.route) },
+                    onNavigateToCategories = { navController.navigate("admin_categories") { launchSingleTop = true } },
                     onNavigateToSupport = { navController.navigate("admin_messages") },
                     onLogoutCallbackk = onLogoutCallback
                 )
+            }
+            composable("admin_categories") {
+                AdminPlatformCategoriesScreen(onBackClick = { navController.popBackStack() })
             }
             composable(NavigationAdmin.Promotions.route) {
                 val promotionViewModel: AdminPromotionViewModel = androidx.lifecycle.viewmodel.compose.viewModel()

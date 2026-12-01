@@ -56,12 +56,19 @@ private data class DriverStatus(val isAvailable: Boolean = false)
 /**
  * Pure filtering helpers so Shipper NEVER treats unassigned orders (`shipperId == ""`)
  * or orders owned by another driver as their own active delivery.
+ * Supports Batch Delivery up to 2 concurrent active orders (`MAX_BATCH_ACTIVE_ORDERS`).
  */
-internal fun resolveActiveDeliveryOrder(orders: List<Order>, currentShipperId: String): Order? {
-    if (currentShipperId.isBlank()) return null
-    return orders.firstOrNull { o ->
+internal const val MAX_BATCH_ACTIVE_ORDERS = 2
+
+internal fun resolveActiveDeliveryOrders(orders: List<Order>, currentShipperId: String): List<Order> {
+    if (currentShipperId.isBlank()) return emptyList()
+    return orders.filter { o ->
         o.shipperId == currentShipperId && o.status in setOf(OrderStatus.ACCEPTED.name, OrderStatus.SHIPPING.name)
-    }
+    }.take(MAX_BATCH_ACTIVE_ORDERS)
+}
+
+internal fun resolveActiveDeliveryOrder(orders: List<Order>, currentShipperId: String): Order? {
+    return resolveActiveDeliveryOrders(orders, currentShipperId).firstOrNull()
 }
 
 internal fun resolveHistoryOrders(orders: List<Order>, currentShipperId: String): List<Order> {
@@ -101,6 +108,9 @@ class ShipperViewModel : ViewModel() {
     fun clearDispatchNotice() {
         _dispatchNotice.value = null
     }
+
+    private val _activeDeliveryOrders = MutableStateFlow<List<Order>>(emptyList())
+    val activeDeliveryOrders: StateFlow<List<Order>> = _activeDeliveryOrders.asStateFlow()
 
     private val _activeDeliveryOrder = MutableStateFlow<Order?>(null)
     val activeDeliveryOrder: StateFlow<Order?> = _activeDeliveryOrder.asStateFlow()
@@ -343,7 +353,12 @@ class ShipperViewModel : ViewModel() {
             runCatching { FoodHubClient.get<DriverStatus>("drivers", "me") }
                 .onSuccess {
                     _isReadyToWork.value = it.isAvailable
-                    if (it.isAvailable) startListeningAvailableOrders() else stopListeningAvailableOrders()
+                    val activeCount = _activeDeliveryOrders.value.size
+                    if (it.isAvailable || activeCount == 1) {
+                        startListeningAvailableOrders()
+                    } else {
+                        stopListeningAvailableOrders()
+                    }
                 }
                 .onFailure { Log.e("ShipperVM", "Không tải được trạng thái MySQL: ${it.message}") }
         }
@@ -435,10 +450,17 @@ class ShipperViewModel : ViewModel() {
         _historyLoading.value = showLoading || !historyLoaded
         try {
             val allOrders = FoodHubClient.list<Order>("orders")
-            val active = resolveActiveDeliveryOrder(allOrders, currentShipperId)
-            _activeDeliveryOrder.value = active
-            if (active == null && currentTrackingOrderId != null && currentTrackingOrderId != "HEATING_MAP_PREVIEW") {
+            val activeList = resolveActiveDeliveryOrders(allOrders, currentShipperId)
+            _activeDeliveryOrders.value = activeList
+            _activeDeliveryOrder.value = activeList.firstOrNull()
+            if (activeList.isEmpty() && currentTrackingOrderId != null && currentTrackingOrderId != "HEATING_MAP_PREVIEW") {
                 stopLocationUpdates()
+            }
+            // Ghép đơn (Batch Delivery): khi đang giữ 1/2 đơn vẫn bật quét đơn chờ gần tuyến; đủ 2/2 thì tạm dừng quét
+            if (activeList.size == 1) {
+                startListeningAvailableOrders()
+            } else if (activeList.size >= MAX_BATCH_ACTIVE_ORDERS) {
+                stopListeningAvailableOrders()
             }
             _historyOrders.value = resolveHistoryOrders(allOrders, currentShipperId)
             _historyError.value = null
@@ -455,12 +477,13 @@ class ShipperViewModel : ViewModel() {
 
     /**
      * Cập nhật trạng thái chuyến giao mà shipper ĐÃ nhận (ACCEPTED -> SHIPPING -> COMPLETED).
-     * Khi hoàn tất đơn, xóa ngay activeDeliveryOrder, làm mới lịch sử + trạng thái sẵn sàng
-     * và KHÔNG bao giờ tự động nhận đơn chờ tiếp theo.
+     * Hỗ trợ ghép tối đa 2 đơn: khi hoàn tất 1 đơn, giữ nguyên đơn ghép còn lại (nếu có) và
+     * KHÔNG bao giờ tự động nhận đơn chờ tiếp theo.
      */
     fun updateActiveOrderStatus(
         orderId: String,
         targetStatus: String,
+        proofImageUrl: String? = null,
         onSuccess: () -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
@@ -468,24 +491,30 @@ class ShipperViewModel : ViewModel() {
         viewModelScope.launch {
             _isUpdatingOrderStatus.value = true
             try {
-                FoodHubClient.update("orders", orderId, mapOf("status" to targetStatus))
+                val payload = mutableMapOf<String, Any>("status" to targetStatus)
+                if (!proofImageUrl.isNullOrBlank()) {
+                    payload["proofImageUrl"] = proofImageUrl
+                }
+                FoodHubClient.update("orders", orderId, payload)
                 FoodHubClient.invalidateCache("orders", "drivers")
 
                 if (targetStatus == OrderStatus.COMPLETED.name || targetStatus == OrderStatus.CANCELLED.name) {
-                    if (_activeDeliveryOrder.value?.id == orderId) {
-                        _activeDeliveryOrder.value = null
+                    val remaining = _activeDeliveryOrders.value.filterNot { it.id == orderId }
+                    _activeDeliveryOrders.value = remaining
+                    _activeDeliveryOrder.value = remaining.firstOrNull()
+                    if (remaining.isEmpty()) {
+                        stopLocationUpdates()
+                        clearRoute()
                     }
-                    stopLocationUpdates()
-                    clearRoute()
                 }
 
                 loadMyOrders(showLoading = false)
 
-                // Đồng bộ lại trạng thái sẵn sàng của tài xế (backend tự chuyển về available sau khi giao xong)
+                // Đồng bộ lại trạng thái sẵn sàng của tài xế (backend tự chuyển về available khi hoàn tất hết đơn)
                 runCatching { FoodHubClient.get<DriverStatus>("drivers", "me") }
                     .onSuccess { status ->
                         _isReadyToWork.value = status.isAvailable
-                        if (status.isAvailable) {
+                        if (status.isAvailable || _activeDeliveryOrders.value.size == 1) {
                             startListeningAvailableOrders()
                             refreshAvailableOrdersNow()
                         } else {
@@ -534,12 +563,22 @@ class ShipperViewModel : ViewModel() {
                         )
                     )
                 }
-                // Tải ngay đơn đang giao vừa nhận (chỉ lấy đúng đơn thuộc tài xế hiện tại)
+                // Tải ngay danh sách đơn đang giao (hỗ trợ ghép tối đa 2 đơn gần tuyến)
+                var activeCount = 1
                 runCatching { FoodHubClient.list<Order>("orders") }
                     .onSuccess { list ->
-                        _activeDeliveryOrder.value = resolveActiveDeliveryOrder(list, uid)
+                        val activeList = resolveActiveDeliveryOrders(list, uid)
+                        _activeDeliveryOrders.value = activeList
+                        _activeDeliveryOrder.value = activeList.firstOrNull()
+                        activeCount = activeList.size
                     }
-                _dispatchNotice.value = "Nhận đơn thành công! Bạn đã giữ chuyến giao này."
+                if (activeCount >= MAX_BATCH_ACTIVE_ORDERS) {
+                    stopListeningAvailableOrders()
+                    _dispatchNotice.value = "Ghép đơn 2/2 thành công! Cả hai chuyến giao đã sẵn sàng."
+                } else {
+                    startListeningAvailableOrders()
+                    _dispatchNotice.value = "Nhận đơn thành công! Bạn có thể ghép thêm tối đa 1 đơn gần tuyến."
+                }
                 onAccepted(orderId)
             } catch (e: Exception) {
                 Log.e("ShipperVM", "Nhận đơn thất bại: ${e.message}")
@@ -578,15 +617,19 @@ class ShipperViewModel : ViewModel() {
                 _lastLocationUpdatedAtMs.value = nowMs
 
                 if (currentTrackingOrderId == orderId && orderId != "HEATING_MAP_PREVIEW") {
-                    try {
-                        realtimeDb.child(orderId).setValue(
-                            mapOf(
-                                "lat" to lastLocation.latitude,
-                                "lng" to lastLocation.longitude,
-                                "updatedAt" to nowMs
-                            )
-                        )
-                    } catch (e: Exception) { e.printStackTrace() }
+                    val targetIds = (_activeDeliveryOrders.value.map { it.id } + orderId)
+                        .filter { it.isNotBlank() && it != "HEATING_MAP_PREVIEW" }
+                        .distinct()
+                    val payload = mapOf(
+                        "lat" to lastLocation.latitude,
+                        "lng" to lastLocation.longitude,
+                        "updatedAt" to nowMs
+                    )
+                    targetIds.forEach { targetId ->
+                        try {
+                            realtimeDb.child(targetId).setValue(payload)
+                        } catch (e: Exception) { e.printStackTrace() }
+                    }
                 }
             }
         }

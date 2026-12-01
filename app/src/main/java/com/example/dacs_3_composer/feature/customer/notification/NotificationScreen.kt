@@ -1,5 +1,12 @@
 package com.example.dacs_3_composer.feature.customer.notification
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,7 +19,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -20,12 +29,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dacs_3_composer.core.model.NotificationItem
+import com.example.dacs_3_composer.data.firebase.FirebasePushService
 import com.example.dacs_3_composer.data.remote.FoodHubClient
 import com.example.dacs_3_composer.feature.customer.common.CustomerColors
+import com.google.gson.JsonObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -39,7 +51,24 @@ fun NotificationScreen(
 ) {
     var notifications by remember { mutableStateOf<List<NotificationItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var hasPushPermission by remember { mutableStateOf(FirebasePushService.hasNotificationPermission(context)) }
+    var testingPush by remember { mutableStateOf(false) }
+    var pushFeedback by remember { mutableStateOf<String?>(null) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasPushPermission = granted || FirebasePushService.hasNotificationPermission(context)
+        if (hasPushPermission) {
+            FirebasePushService.ensureNotificationChannels(context)
+            FirebasePushService.syncCurrentToken()
+            pushFeedback = "Đã bật quyền thông báo và đồng bộ thiết bị."
+        } else {
+            pushFeedback = "Chưa cấp quyền thông báo. Bấm Cài đặt để bật thủ công cho FoodHub."
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -105,10 +134,138 @@ fun NotificationScreen(
                 .background(CustomerColors.Background)
                 .padding(paddingValues)
         ) {
+            // Thẻ trạng thái & kiểm tra thông báo đẩy thật về điện thoại
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = if (hasPushPermission) Color(0xFFEFF6FF) else Color(0xFFFFF7ED),
+                border = BorderStroke(
+                    1.dp,
+                    if (hasPushPermission) CustomerColors.Primary.copy(alpha = 0.22f) else Color(0xFFFED7AA)
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (hasPushPermission) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                            contentDescription = null,
+                            tint = if (hasPushPermission) CustomerColors.Primary else Color(0xFFC2410C),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (hasPushPermission) "Thông báo đẩy trên thiết bị đang bật" else "Chưa bật quyền thông báo đẩy",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CustomerColors.Ink
+                            )
+                            Text(
+                                text = pushFeedback ?: if (hasPushPermission) {
+                                    "Nhận ngay cập nhật đơn hàng, tài xế và tin nhắn kể cả khi tắt màn hình."
+                                } else {
+                                    "Bật quyền thông báo để nhận cập nhật đơn hàng trực tiếp về điện thoại."
+                                },
+                                fontSize = 12.sp,
+                                color = CustomerColors.SecondaryText
+                            )
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!hasPushPermission) {
+                            Button(
+                                onClick = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                        }
+                                        runCatching { context.startActivity(intent) }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC2410C)),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text("Bật thông báo", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    }
+                                    runCatching { context.startActivity(intent) }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text("Cài đặt máy", fontSize = 12.sp)
+                            }
+                        } else {
+                            OutlinedButton(
+                                enabled = !testingPush,
+                                onClick = {
+                                    scope.launch {
+                                        testingPush = true
+                                        pushFeedback = "Đang đồng bộ mã thiết bị & gửi thông báo đẩy thật..."
+                                        FirebasePushService.ensureNotificationChannels(context)
+                                        val synced = FirebasePushService.syncCurrentTokenBlocking()
+                                        if (!synced) {
+                                            pushFeedback = "Chưa lấy/đồng bộ được mã thiết bị FCM. Kiểm tra kết nối mạng và thử lại."
+                                            testingPush = false
+                                            return@launch
+                                        }
+                                        val resp = runCatching {
+                                            FoodHubClient.api.create("notifications/test", JsonObject())
+                                        }.getOrNull()
+                                        val msg = resp?.body()?.getAsJsonObject("data")?.get("message")?.asString
+                                            ?: if (resp?.isSuccessful == true) "Đã gửi thông báo thử tới máy bạn!" else "Gửi thông báo thử thất bại."
+                                        pushFeedback = msg
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        // Làm mới danh sách thông báo trong hộp thư
+                                        runCatching { FoodHubClient.list<NotificationItem>("notifications") }
+                                            .onSuccess { list ->
+                                                notifications = list
+                                                onUnreadCountChanged(list.count { !it.isRead })
+                                            }
+                                        testingPush = false
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, CustomerColors.Primary.copy(alpha = 0.45f)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                if (testingPush) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = CustomerColors.Primary)
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text(
+                                    text = if (testingPush) "Đang gửi..." else "Gửi thông báo thử về máy",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = CustomerColors.Primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val tabs = listOf("all" to "Tất cả", "order" to "Đơn hàng", "system" to "Hệ thống")

@@ -55,6 +55,9 @@ class MainApplication : Application() {
             }.build()
         )
 
+        // Tạo sẵn kênh thông báo ưu tiên cao (IMPORTANCE_HIGH) để nhận thông báo đẩy cả khi app đang tắt/nền
+        com.example.dacs_3_composer.data.firebase.FirebasePushService.ensureNotificationChannels(this)
+
         // Khởi tạo Cloudinary
         val config = mapOf(
             "cloud_name" to "dhscw17vq", 

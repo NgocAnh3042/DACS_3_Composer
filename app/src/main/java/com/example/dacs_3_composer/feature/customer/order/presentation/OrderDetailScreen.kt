@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
@@ -24,15 +25,21 @@ import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -376,6 +383,87 @@ fun OrderDetailScreen(
 
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(text = "Thời gian đặt: ${order.time}", fontSize = 13.sp, color = Color(0xFF727785))
+
+                                // Proof of Delivery photo from driver (1.3 POD)
+                                if (!order.proofImageUrl.isNullOrBlank()) {
+                                    var zoomProof by remember { mutableStateOf(false) }
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Surface(
+                                        color = CustomerColors.SuccessBg,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Verified,
+                                                    contentDescription = null,
+                                                    tint = CustomerColors.Success,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    "Ảnh xác nhận giao hàng từ tài xế",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = CustomerColors.Success
+                                                )
+                                            }
+                                            if (!order.proofUploadedAt.isNullOrBlank()) {
+                                                Text(
+                                                    "Ghi nhận lúc: ${order.proofUploadedAt} · Chạm để phóng to",
+                                                    fontSize = 11.sp,
+                                                    color = CustomerColors.MutedText
+                                                )
+                                            }
+                                            AsyncImage(
+                                                model = order.proofImageUrl,
+                                                contentDescription = "Ảnh xác nhận giao hàng",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(160.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { zoomProof = true }
+                                            )
+                                        }
+                                    }
+                                    if (zoomProof) {
+                                        Dialog(
+                                            onDismissRequest = { zoomProof = false },
+                                            properties = DialogProperties(usePlatformDefaultWidth = false)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(Color.Black.copy(alpha = 0.92f))
+                                                    .clickable { zoomProof = false }
+                                            ) {
+                                                AsyncImage(
+                                                    model = order.proofImageUrl,
+                                                    contentDescription = "Ảnh xác nhận giao hàng phóng to",
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.fillMaxSize().padding(16.dp)
+                                                )
+                                                IconButton(
+                                                    onClick = { zoomProof = false },
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .statusBarsPadding()
+                                                        .padding(12.dp)
+                                                        .size(48.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Close, contentDescription = "Đóng", tint = Color.White)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
 
                                 // Thao tác Hủy đơn, Đánh giá, Đặt lại & Khiếu nại
                                 Spacer(modifier = Modifier.height(12.dp))

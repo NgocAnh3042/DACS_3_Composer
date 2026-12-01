@@ -84,24 +84,38 @@ final class OrderLifecycleService {
 
         $pdo->beginTransaction();
         try {
-            // 1. Lock driver row
+            // 1. Lock driver row (supports Batch Delivery: up to 2 nearby compatible orders!)
             $dStmt = $pdo->prepare('SELECT id, work_status FROM drivers WHERE user_id = ?' . $lock);
             $dStmt->execute([$actorId]);
             $driver = $dStmt->fetch(PDO::FETCH_ASSOC);
-            if (!$driver || $driver['work_status'] !== 'available') {
+            if (!$driver || !in_array((string)$driver['work_status'], ['available', 'busy'], true)) {
                 $pdo->rollBack();
                 throw new FoodHubDomainException(
                     409,
                     'DRIVER_NOT_AVAILABLE',
-                    'Hãy bật trạng thái Sẵn sàng nhận chuyến và hoàn tất chuyến hiện tại trước khi nhận đơn mới.'
+                    'Hãy bật trạng thái Sẵn sàng nhận chuyến trước khi nhận đơn mới.'
                 );
             }
             $driverId = (int)$driver['id'];
 
+            // Inspect driver's existing active deliveries (max 2 batched orders)
+            $actStmt = $pdo->prepare(
+                "SELECT o.id, o.store_id, o.delivery_lat, o.delivery_lng, s.latitude AS store_lat, s.longitude AS store_lng
+                 FROM deliveries de
+                 JOIN orders o ON o.id = de.order_id
+                 JOIN stores s ON s.id = o.store_id
+                 WHERE de.driver_id = ?
+                   AND de.status IN ('assigned', 'accepted', 'picked_up')
+                   AND o.status IN ('accepted', 'shipping')" . $lock
+            );
+            $actStmt->execute([$driverId]);
+            $existingActive = $actStmt->fetchAll(PDO::FETCH_ASSOC);
+
             // 2. Lock order + store + delivery row
             $schedCol = $hasSched ? ', o.scheduled_for' : '';
             $oStmt = $pdo->prepare(
-                "SELECT o.id, o.code, o.status, o.payment_method, o.payment_status, o.customer_id,
+                "SELECT o.id, o.code, o.status, o.store_id, o.payment_method, o.payment_status, o.customer_id,
+                        o.delivery_lat, o.delivery_lng, s.latitude AS store_lat, s.longitude AS store_lng,
                         s.avg_prep_minutes, de.id AS delivery_id, de.driver_id $schedCol
                  FROM orders o
                  JOIN stores s ON s.id = o.store_id
@@ -119,7 +133,44 @@ final class OrderLifecycleService {
             // Idempotent replay if the SAME driver already holds this assignment
             if ($ord['driver_id'] !== null && (int)$ord['driver_id'] === $driverId) {
                 $pdo->commit();
-                return ['ok' => true, 'noop' => true];
+                return ['ok' => true, 'noop' => true, 'activeBatchCount' => count($existingActive)];
+            }
+
+            if (count($existingActive) >= 2) {
+                $pdo->rollBack();
+                throw new FoodHubDomainException(
+                    409,
+                    'DRIVER_BATCH_LIMIT_REACHED',
+                    'Bạn đang giữ tối đa 2 đơn ghép. Hãy hoàn tất ít nhất 1 đơn trước khi nhận thêm.'
+                );
+            }
+
+            // If driver already has 1 active order, validate nearby route compatibility for Batch Delivery (2.2)
+            if (count($existingActive) === 1) {
+                $cur = $existingActive[0];
+                $sameStore = ((int)$cur['store_id'] === (int)$ord['store_id']);
+                $pickupDistKm = self::haversineKm(
+                    $cur['store_lat'] !== null ? (float)$cur['store_lat'] : null,
+                    $cur['store_lng'] !== null ? (float)$cur['store_lng'] : null,
+                    $ord['store_lat'] !== null ? (float)$ord['store_lat'] : null,
+                    $ord['store_lng'] !== null ? (float)$ord['store_lng'] : null
+                );
+                $dropoffDistKm = self::haversineKm(
+                    $cur['delivery_lat'] !== null ? (float)$cur['delivery_lat'] : null,
+                    $cur['delivery_lng'] !== null ? (float)$cur['delivery_lng'] : null,
+                    $ord['delivery_lat'] !== null ? (float)$ord['delivery_lat'] : null,
+                    $ord['delivery_lng'] !== null ? (float)$ord['delivery_lng'] : null
+                );
+                $pickupOk = $sameStore || $pickupDistKm === null || $pickupDistKm <= 2.5;
+                $dropoffOk = $dropoffDistKm === null || $dropoffDistKm <= 4.0;
+                if (!$pickupOk || !$dropoffOk) {
+                    $pdo->rollBack();
+                    throw new FoodHubDomainException(
+                        409,
+                        'BATCH_ROUTE_TOO_FAR',
+                        'Đơn này cách quá xa tuyến chuyến đang giao (> 2,5 km lấy món hoặc > 4 km điểm giao), không thể ghép đơn.'
+                    );
+                }
             }
 
             if ($ord['driver_id'] !== null || $ord['status'] !== 'accepted') {
@@ -395,6 +446,27 @@ final class OrderLifecycleService {
                     'title' => 'Món ăn đã chuẩn bị xong',
                     'body' => 'Đơn #' . $ord['code'] . ' đã chuẩn bị xong và đang chờ bàn giao cho tài xế.',
                 ];
+                if ($assignedDriverId <= 0 && SchemaInspector::hasTable($pdo, 'drivers')) {
+                    $drvStmt = $pdo->query(
+                        "SELECT u.id FROM drivers d
+                         JOIN users u ON u.id = d.user_id
+                         WHERE d.work_status = 'available' AND u.status = 'active' AND u.deleted_at IS NULL
+                         LIMIT 50"
+                    );
+                    if ($drvStmt) {
+                        foreach ($drvStmt->fetchAll(PDO::FETCH_COLUMN) as $drvUid) {
+                            $dUid = (int)$drvUid;
+                            if ($dUid > 0 && $dUid !== (int)$ord['customer_id']) {
+                                $notifications[] = [
+                                    'userId' => $dUid,
+                                    'type' => 'driver_available_order',
+                                    'title' => 'Đơn mới sẵn sàng giao • #' . $ord['code'],
+                                    'body' => 'Quán vừa chuẩn bị xong đơn mới. Mở ứng dụng FoodHub để xem lộ trình và nhận chuyến.',
+                                ];
+                            }
+                        }
+                    }
+                }
             } elseif ($targetStatus === 'shipping') {
                 $pdo->prepare('UPDATE orders SET status = \'shipping\', picked_up_at = ?, updated_at = ? WHERE id = ?')
                     ->execute([$nowStr, $nowStr, $orderId]);
@@ -436,17 +508,35 @@ final class OrderLifecycleService {
                     return ['ok' => true, 'noop' => true, 'status' => 'COMPLETED'];
                 }
 
-                $pdo->prepare("UPDATE deliveries SET status = 'delivered', delivered_at = ?, updated_at = ? WHERE order_id = ?")
-                    ->execute([$nowStr, $nowStr, $orderId]);
+                $proofUrl = trim((string)($input['proofImageUrl'] ?? ''));
+                if ($proofUrl !== '' && (!preg_match('#^https?://#i', $proofUrl) || strlen($proofUrl) > 1024)) {
+                    throw new FoodHubDomainException(422, 'INVALID_PROOF_IMAGE', 'URL ảnh bằng chứng giao hàng không hợp lệ.');
+                }
+                if ($proofUrl !== '' && SchemaInspector::hasColumn($pdo, 'deliveries', 'proof_image_url')) {
+                    $pdo->prepare("UPDATE deliveries SET status = 'delivered', delivered_at = ?, proof_image_url = ?, proof_uploaded_at = ?, updated_at = ? WHERE order_id = ?")
+                        ->execute([$nowStr, $proofUrl, $nowStr, $nowStr, $orderId]);
+                } else {
+                    $pdo->prepare("UPDATE deliveries SET status = 'delivered', delivered_at = ?, updated_at = ? WHERE order_id = ?")
+                        ->execute([$nowStr, $nowStr, $orderId]);
+                }
 
                 if ($ord['payment_method'] === 'cash') {
                     $pdo->prepare("UPDATE payments SET status = 'paid', paid_at = COALESCE(paid_at, ?), updated_at = ? WHERE order_id = ? AND status <> 'paid'")
                         ->execute([$nowStr, $nowStr, $orderId]);
                 }
 
-                // Increment completed_trips ONCE & free driver back to available
-                $pdo->prepare("UPDATE drivers SET completed_trips = completed_trips + 1, work_status = 'available', updated_at = ? WHERE id = ?")
-                    ->execute([$nowStr, $assignedDriverId]);
+                // Increment completed_trips ONCE & only free driver to available if no other batched order remains active
+                $remStmt = $pdo->prepare(
+                    "SELECT COUNT(*) FROM deliveries de JOIN orders o ON o.id = de.order_id
+                     WHERE de.driver_id = ? AND de.order_id <> ?
+                       AND de.status IN ('assigned', 'accepted', 'picked_up')
+                       AND o.status IN ('accepted', 'shipping')"
+                );
+                $remStmt->execute([$assignedDriverId, $orderId]);
+                $remainingBatched = (int)$remStmt->fetchColumn();
+                $nextWorkStatus = $remainingBatched > 0 ? 'busy' : 'available';
+                $pdo->prepare('UPDATE drivers SET completed_trips = completed_trips + 1, work_status = ?, updated_at = ? WHERE id = ?')
+                    ->execute([$nextWorkStatus, $nowStr, $assignedDriverId]);
 
                 // Recognize Platform Fee Revenue & Merchant Receivable ONCE from locked snapshot!
                 $recognizedSnap = FinancialEngineService::recognizeCompletedOrderOnce(
@@ -928,6 +1018,57 @@ final class OrderLifecycleService {
             'cancelled' => 'Đơn hàng đã hủy',
             default => 'Cập nhật trạng thái đơn hàng',
         };
+    }
+
+    /**
+     * Attach or update Proof of Delivery photo (`POST /deliveries/{orderId}/proof`).
+     * Only the assigned driver or admin can attach proof on SHIPPING / COMPLETED orders.
+     */
+    public static function attachDeliveryProof(PDO $pdo, array $actor, int $orderId, array $input): array {
+        $proofUrl = trim((string)($input['proofImageUrl'] ?? ''));
+        if ($proofUrl === '' || !preg_match('#^https?://#i', $proofUrl) || strlen($proofUrl) > 1024) {
+            throw new FoodHubDomainException(422, 'INVALID_PROOF_IMAGE', 'Vui lòng cung cấp URL ảnh bằng chứng giao hàng hợp lệ.');
+        }
+        if (!SchemaInspector::hasColumn($pdo, 'deliveries', 'proof_image_url')) {
+            throw new FoodHubDomainException(503, 'POD_MIGRATION_REQUIRED', 'Hệ thống chưa bật cột ảnh bằng chứng giao hàng.');
+        }
+
+        $role = (string)($actor['role'] ?? '');
+        $actorId = (int)($actor['id'] ?? 0);
+        $stmt = $pdo->prepare(
+            'SELECT o.id, o.status, dr.user_id AS driver_user_id
+             FROM orders o
+             JOIN deliveries de ON de.order_id = o.id
+             LEFT JOIN drivers dr ON dr.id = de.driver_id
+             WHERE o.id = ? LIMIT 1'
+        );
+        $stmt->execute([$orderId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            throw new FoodHubDomainException(404, 'DELIVERY_NOT_FOUND', 'Không tìm thấy chuyến giao hàng.');
+        }
+        $isAssignedDriver = ($role === 'driver' && (int)($row['driver_user_id'] ?? 0) === $actorId);
+        if ($role !== 'admin' && !$isAssignedDriver) {
+            throw new FoodHubDomainException(403, 'DRIVER_OWNERSHIP_REQUIRED', 'Chỉ tài xế phụ trách đơn hàng này mới được gửi ảnh giao hàng.');
+        }
+        if (!in_array(strtolower((string)$row['status']), ['shipping', 'completed'], true)) {
+            throw new FoodHubDomainException(409, 'INVALID_ORDER_STATE', 'Chỉ có thể đính kèm ảnh khi đơn đang giao hoặc đã giao xong.');
+        }
+
+        $nowStr = date('Y-m-d H:i:s');
+        $pdo->prepare('UPDATE deliveries SET proof_image_url = ?, proof_uploaded_at = ?, updated_at = ? WHERE order_id = ?')
+            ->execute([$proofUrl, $nowStr, $nowStr, $orderId]);
+        return ['ok' => true, 'orderId' => (string)$orderId, 'proofImageUrl' => $proofUrl, 'proofUploadedAt' => $nowStr];
+    }
+
+    private static function haversineKm(?float $lat1, ?float $lng1, ?float $lat2, ?float $lng2): ?float {
+        if ($lat1 === null || $lng1 === null || $lat2 === null || $lng2 === null) return null;
+        if ((abs($lat1) < 0.0001 && abs($lng1) < 0.0001) || (abs($lat2) < 0.0001 && abs($lng2) < 0.0001)) return null;
+        $r = 6371.0;
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLng = deg2rad($lng2 - $lng1);
+        $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLng / 2) ** 2;
+        return 2 * $r * atan2(sqrt($a), sqrt(max(0.0, 1.0 - $a)));
     }
 
     private static function defaultCancelReason(string $role): string {

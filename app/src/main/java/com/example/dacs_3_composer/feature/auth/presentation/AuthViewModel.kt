@@ -249,6 +249,8 @@ class AuthViewModel @Inject constructor() : ViewModel() {
     }
 
     fun logoutUser(context: Context) {
+        // Gỡ mã FCM của thiết bị khỏi tài khoản hiện tại trước khi đăng xuất để tránh nhận nhầm thông báo
+        FirebasePushService.unregisterCurrentToken()
         auth.signOut()
         // ✅ XÓA ROLE KHI ĐĂNG XUẤT
         val sharedPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)

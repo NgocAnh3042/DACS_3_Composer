@@ -35,6 +35,8 @@ data class Order(
     var handoverCode: String? = null,
     var handoverBagCount: Int = 1,
     var handoverConfirmedAt: String? = null,
+    var proofImageUrl: String? = null,
+    var proofUploadedAt: String? = null,
     var status: String = "PENDING",
     var paymentMethod: String = "CASH",
     var paymentStatus: String = "PENDING",
@@ -83,6 +85,7 @@ data class Order(
     constructor() : this(
         id = "", code = "", time = "", acceptedAt = null, readyAt = null, scheduledFor = null,
         prepMinutes = null, estimatedReadyAt = null, handoverCode = null, handoverBagCount = 1, handoverConfirmedAt = null,
+        proofImageUrl = null, proofUploadedAt = null,
         status = "PENDING", paymentMethod = "CASH", paymentStatus = "PENDING", refundStatus = null, isPaid = false,
         totalDishPrice = 0.0, shippingFee = 20000.0, serviceFee = 0.0, driverEarning = 0.0, merchantNetPayableVnd = null,
         discountAmount = 0.0, totalPrice = 0.0,

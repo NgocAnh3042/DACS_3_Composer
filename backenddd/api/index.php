@@ -195,22 +195,76 @@ function fcmAccessToken(string $serviceAccountPath): ?array {
     $response=@file_get_contents('https://oauth2.googleapis.com/token',false,$ctx);$json=$response?json_decode($response,true):null;if(!is_array($json)||empty($json['access_token']))return null;
     $result=['token'=>$json['access_token'],'expires'=>$now+(int)($json['expires_in']??3500)];@file_put_contents($cache,json_encode($result),LOCK_EX);return $result;
 }
-function notifyUser(PDO $pdo,array $config,int $userId,?int $orderId,string $type,string $title,string $message): void {
-    notifyUsers($pdo,$config,[$userId],$orderId,$type,$title,$message);
+function notifyUser(PDO $pdo,array $config,int $userId,?int $orderId,string $type,string $title,string $message): array {
+    return notifyUsers($pdo,$config,[$userId],$orderId,$type,$title,$message);
 }
-function notifyUsers(PDO $pdo,array $config,array $userIds,?int $orderId,string $type,string $title,string $message): void {
+function notifyUsers(PDO $pdo,array $config,array $userIds,?int $orderId,string $type,string $title,string $message): array {
+    $stats=['tokensFound'=>0,'sent'=>0,'failed'=>0,'pruned'=>0,'oauthReady'=>false];
     $userIds=array_values(array_unique(array_filter(array_map('intval',$userIds),static fn($id)=>$id>0)));
-    if(!$userIds)return;
+    if(!$userIds)return $stats;
     try {
         $values=implode(',',array_fill(0,count($userIds),'(?,?,?,?,?)'));$params=[];
         foreach($userIds as $userId)array_push($params,$userId,$type,$title,$message,$orderId);
         $q=$pdo->prepare("INSERT INTO notifications(user_id,type,title,body,related_order_id) VALUES $values");$q->execute($params);
-        $marks=implode(',',array_fill(0,count($userIds),'?'));$q=$pdo->prepare("SELECT fcm_token FROM user_device_tokens WHERE user_id IN ($marks)");$q->execute($userIds);$tokens=$q->fetchAll(PDO::FETCH_COLUMN);if(!$tokens)return;
-        $auth=fcmAccessToken((string)($config['firebase_service_account_file']??''));if(!$auth)return;
+        $marks=implode(',',array_fill(0,count($userIds),'?'));$q=$pdo->prepare("SELECT DISTINCT fcm_token FROM user_device_tokens WHERE user_id IN ($marks)");$q->execute($userIds);$tokens=$q->fetchAll(PDO::FETCH_COLUMN);
+        $stats['tokensFound']=count($tokens);
+        if(!$tokens)return $stats;
+        $auth=fcmAccessToken((string)($config['firebase_service_account_file']??''));
+        if(!$auth){error_log('FCM OAuth token unavailable');return $stats;}
+        $stats['oauthReady']=true;
         $project=(string)$config['firebase_project_id'];$url="https://fcm.googleapis.com/v1/projects/$project/messages:send";
-        $eventId=substr(hash('sha1',$type.':'.($orderId??0).':'.$title.':'.$message),0,24);
-        foreach($tokens as $token){$payload=['message'=>['token'=>$token,'notification'=>['title'=>$title,'body'=>$message],'data'=>['type'=>$type,'orderId'=>(string)($orderId??''),'eventId'=>$eventId,'title'=>$title,'body'=>$message]]];$ctx=stream_context_create(['http'=>['method'=>'POST','timeout'=>5,'header'=>"Authorization: Bearer {$auth['token']}\r\nContent-Type: application/json\r\n",'content'=>json_encode($payload,JSON_UNESCAPED_UNICODE),'ignore_errors'=>true]]);@file_get_contents($url,false,$ctx);}
+        $isUrgentOrder=in_array(strtolower($type),['new_order','driver_available_order','order_available'],true);
+        $channelId=$isUrgentOrder?'foodhub_new_orders_v2':'foodhub_alerts_v2';
+        $eventId=substr(hash('sha1',$type.':'.($orderId??0).':'.$title.':'.$message.':'.(int)(time()/10)),0,24);
+        foreach($tokens as $token){
+            $payload=[
+                'message'=>[
+                    'token'=>$token,
+                    'notification'=>['title'=>$title,'body'=>$message],
+                    'data'=>[
+                        'type'=>$type,
+                        'orderId'=>(string)($orderId??''),
+                        'eventId'=>$eventId,
+                        'title'=>$title,
+                        'body'=>$message,
+                        'channelId'=>$channelId,
+                    ],
+                    'android'=>[
+                        'priority'=>'HIGH',
+                        'ttl'=>'3600s',
+                        'notification'=>[
+                            'channel_id'=>$channelId,
+                            'sound'=>'default',
+                            'default_vibrate_timings'=>true,
+                            'visibility'=>'PUBLIC',
+                            'notification_priority'=>'PRIORITY_HIGH',
+                        ],
+                    ],
+                ],
+            ];
+            $ctx=stream_context_create(['http'=>['method'=>'POST','timeout'=>6,'header'=>"Authorization: Bearer {$auth['token']}\r\nContent-Type: application/json\r\n",'content'=>json_encode($payload,JSON_UNESCAPED_UNICODE),'ignore_errors'=>true]]);
+            $resp=@file_get_contents($url,false,$ctx);
+            $httpCode=0;
+            if(isset($http_response_header)&&is_array($http_response_header)){
+                foreach($http_response_header as $hdr){
+                    if(preg_match('#^HTTP/\S+\s+(\d{3})#',$hdr,$m)){$httpCode=(int)$m[1];break;}
+                }
+            }
+            if($httpCode>=200&&$httpCode<300){
+                $stats['sent']++;
+            }else{
+                $stats['failed']++;
+                $errJson=is_string($resp)?json_decode($resp,true):null;
+                $fcmStatus=(string)($errJson['error']['status']??'');
+                $fcmDetailCode=(string)($errJson['error']['details'][0]['errorCode']??'');
+                if($httpCode===404||$fcmDetailCode==='UNREGISTERED'||$fcmStatus==='NOT_FOUND'||($httpCode===400&&$fcmDetailCode==='INVALID_ARGUMENT')){
+                    try{$pdo->prepare('DELETE FROM user_device_tokens WHERE fcm_token=?')->execute([$token]);$stats['pruned']++;}catch(Throwable $ignore){}
+                }
+                error_log("FCM send failed http={$httpCode} status={$fcmStatus} detail={$fcmDetailCode}");
+            }
+        }
     } catch(Throwable $e) { error_log('FCM notification failed: '.$e->getMessage()); }
+    return $stats;
 }
 function payosRequest(array $config,string $path,string $method='GET',?array $payload=null): array {
     $payos=$config['payos']??[];$clientId=trim((string)($payos['client_id']??''));$apiKey=trim((string)($payos['api_key']??''));
@@ -241,6 +295,8 @@ spl_autoload_register(static function(string $class) use ($base): void {
         'FinancialEngineService' => '/domain/FinancialEngineService.php',
         'MerchantSettlementService' => '/domain/MerchantSettlementService.php',
         'AdminFinanceService' => '/domain/AdminFinanceService.php',
+        'CatalogVoucherService' => '/domain/CatalogVoucherService.php',
+        'MerchantCopilotService' => '/domain/MerchantCopilotService.php',
     ];
     if (isset($domainMap[$class])) {
         require_once $base . $domainMap[$class];
@@ -255,7 +311,7 @@ $routeResource=strtolower((string)($parts[0]??'root'));
 $routeId=(string)($parts[1]??'');
 $knownRouteIds=['me','mine','available','read-all','create-link','ledger','reconcile','quote','finance','fee-policies','merchant-settlements','commission-agreements','bulk'];
 $routeLabel=$routeResource.($routeId!==''?('/'.(in_array($routeId,$knownRouteIds,true)?$routeId:'{id}')):'');
-if(($parts[2]??'')!=='')$routeLabel.='/'.(in_array($parts[2],['messages','option-groups','hours','staff','accept','otp','ledger','reviews','finance','settlements','settlement-inquiries','summary','daily','orders','export-csv','activate','confirm','payouts','commission-agreements','pause','handover','prep-time','duplicate','reorder-preview'],true)?$parts[2]:'{sub}');
+if(($parts[2]??'')!=='')$routeLabel.='/'.(in_array($parts[2],['messages','option-groups','hours','staff','vouchers','copilot','accept','otp','proof','ledger','reviews','finance','settlements','settlement-inquiries','summary','daily','orders','export-csv','activate','confirm','payouts','commission-agreements','pause','handover','prep-time','duplicate','reorder-preview'],true)?$parts[2]:'{sub}');
 $requestMethod=(string)($_SERVER['REQUEST_METHOD']??'GET');
 FoodHubQueryMetrics::reset();
 register_shutdown_function(static function() use ($foodhubRequestStartedAt,$requestMethod,$routeLabel): void {
@@ -317,7 +373,9 @@ if(($resource==='search' && $id==='history') || ($resource==='recommendations' &
 }
 
 try {
+    if($resource==='device-tokens' && $method==='POST' && $id==='unregister'){$u=account($pdo,$uid);foodhubDb($pdo);$in=body();$token=trim((string)($in['token']??''));if($token!==''){$pdo->prepare('DELETE FROM user_device_tokens WHERE user_id=? AND fcm_token=?')->execute([$u['id'],$token]);}else{$pdo->prepare('DELETE FROM user_device_tokens WHERE user_id=?')->execute([$u['id']]);}out(200,['ok'=>true]);}
     if($resource==='device-tokens' && $method==='POST'){$u=account($pdo,$uid);foodhubDb($pdo);$in=body();$token=trim((string)($in['token']??''));if($token==='')out(422,['error'=>'Thiếu FCM token']);$s=$pdo->prepare('INSERT INTO user_device_tokens(user_id,fcm_token,platform,last_seen_at) VALUES(?,?,?,NOW()) ON DUPLICATE KEY UPDATE user_id=VALUES(user_id),platform=VALUES(platform),last_seen_at=NOW()');$s->execute([$u['id'],$token,$in['platform']??'android']);out(200,['ok'=>true]);}
+    if($resource==='device-tokens' && $method==='DELETE'){$u=account($pdo,$uid);foodhubDb($pdo);$in=body();$token=trim((string)($in['token']??($_GET['token']??'')));if($token!==''){$pdo->prepare('DELETE FROM user_device_tokens WHERE user_id=? AND fcm_token=?')->execute([$u['id'],$token]);}else{$pdo->prepare('DELETE FROM user_device_tokens WHERE user_id=?')->execute([$u['id']]);}out(200,['ok'=>true]);}
     if($resource==='conversations') {
         $me=account($pdo,$uid);foodhubDb($pdo);
         if(($parts[2]??'')==='messages' && $id) {
@@ -457,6 +515,35 @@ try {
             if($subRoute==='settlement-inquiries' && $method==='POST') {
                 if(!$store)out(404,['error'=>'Tài khoản chưa có cửa hàng']);
                 out(201,MerchantSettlementService::createSettlementInquiry($pdo,$u,(int)$store['id'],body()));
+            }
+            if($subRoute==='copilot') {
+                if(!$store)out(404,['error'=>'Tài khoản chưa có cửa hàng']);
+                if($method==='GET' && ($parts[3]??'')===''){
+                    out(200,['data'=>MerchantCopilotService::getStoreCopilotReport($pdo,$u,(int)$store['id'],$config)]);
+                }
+                if($method==='POST' && strtolower((string)($parts[3]??''))==='reply-draft'){
+                    out(200,['data'=>MerchantCopilotService::generateReplyDrafts($pdo,$u,(int)$store['id'],body())]);
+                }
+            }
+            if($subRoute==='vouchers') {
+                if(!$store)out(404,['error'=>'Tài khoản chưa có cửa hàng']);
+                $vId=isset($parts[3])&&ctype_digit((string)$parts[3])?(int)$parts[3]:null;
+                if($method==='GET')out(200,['data'=>CatalogVoucherService::listMerchantVouchers($pdo,$u,(int)$store['id'])]);
+                if($method==='POST'){
+                    $created=CatalogVoucherService::createMerchantVoucher($pdo,$u,(int)$store['id'],body());
+                    foodhubInvalidateJsonCache('catalog-vouchers.json');
+                    out(201,['id'=>$created['id'],'data'=>$created]);
+                }
+                if(in_array($method,['PATCH','PUT'],true) && $vId){
+                    $updated=CatalogVoucherService::updateMerchantVoucher($pdo,$u,(int)$store['id'],$vId,body());
+                    foodhubInvalidateJsonCache('catalog-vouchers.json');
+                    out(200,['ok'=>true,'data'=>$updated]);
+                }
+                if($method==='DELETE' && $vId){
+                    $deleted=CatalogVoucherService::deleteMerchantVoucher($pdo,$u,(int)$store['id'],$vId);
+                    foodhubInvalidateJsonCache('catalog-vouchers.json');
+                    out(200,$deleted);
+                }
             }
 
             if(!$store && $method==='POST') {
@@ -767,6 +854,25 @@ try {
             foodhubInvalidateJsonCache('catalog-dishes.json','catalog-categories');out(200,['ok'=>true]);
         }
     }
+    if($resource==='platform-categories') {
+        $u=account($pdo,$uid);foodhubDb($pdo);
+        if($method==='GET')out(200,['data'=>CatalogVoucherService::listPlatformCategories($pdo,$u)]);
+        if($method==='POST'){
+            $created=CatalogVoucherService::createPlatformCategory($pdo,$u,body());
+            foodhubInvalidateJsonCache('catalog-categories');
+            out(201,['id'=>$created['id'],'data'=>$created]);
+        }
+        if(in_array($method,['PATCH','PUT'],true) && $id && ctype_digit($id)){
+            $updated=CatalogVoucherService::updatePlatformCategory($pdo,$u,(int)$id,body());
+            foodhubInvalidateJsonCache('catalog-categories');
+            out(200,['ok'=>true,'data'=>$updated]);
+        }
+        if($method==='DELETE' && $id && ctype_digit($id)){
+            $deleted=CatalogVoucherService::deletePlatformCategory($pdo,$u,(int)$id);
+            foodhubInvalidateJsonCache('catalog-categories');
+            out(200,$deleted);
+        }
+    }
     if($resource==='categories' && $method==='GET') {
         $storeId=(int)($_GET['restaurantId']??0);
         [$limit,$offset]=foodhubPagination(100,200);
@@ -837,6 +943,20 @@ try {
     if($resource==='notifications') {
         $u=account($pdo,$uid);foodhubDb($pdo);
         if($method==='GET'){$q=$pdo->prepare('SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 200');$q->execute([$u['id']]);$rows=[];foreach($q as $r)$rows[]=['id'=>(string)$r['id'],'title'=>$r['title'],'content'=>$r['body'],'time'=>$r['created_at'],'type'=>str_contains((string)$r['type'],'order')?'order':'system','isRead'=>(bool)$r['is_read'],'orderId'=>isset($r['related_order_id'])&&$r['related_order_id']!==null?(string)$r['related_order_id']:null];out(200,['data'=>$rows]);}
+        if($method==='POST' && $id==='test'){
+            $in=body();
+            $title=trim((string)($in['title']??'FoodHub — Kiểm tra thông báo đẩy'));
+            $msg=trim((string)($in['body']??'Thiết bị Android của bạn đã kết nối thành công với thông báo đẩy FoodHub theo thời gian thực!'));
+            $stats=notifyUser($pdo,$config,(int)$u['id'],null,'system_test',$title,$msg);
+            $summaryMsg=$stats['tokensFound']===0
+                ?'Tài khoản chưa có thiết bị nào đăng ký mã thông báo (FCM token). Hãy cấp quyền Thông báo và thử lại.'
+                :($stats['sent']>0
+                    ?"Đã gửi thông báo đẩy tới {$stats['sent']}/{$stats['tokensFound']} thiết bị của bạn."
+                    :(!$stats['oauthReady']
+                        ?'Máy chủ chưa lấy được quyền OAuth FCM.'
+                        :'Gửi FCM chưa thành công (token thiết bị có thể đã cũ và vừa được dọn sạch). Hãy thử lại sau 2 giây.'));
+            out(200,['ok'=>$stats['sent']>0,'data'=>array_merge($stats,['message'=>$summaryMsg])]);
+        }
         if($method==='PATCH' && $id==='read-all'){$pdo->prepare('UPDATE notifications SET is_read=1,read_at=NOW() WHERE user_id=? AND is_read=0')->execute([$u['id']]);out(200,['ok'=>true]);}
         if($method==='PATCH' && $id){$pdo->prepare('UPDATE notifications SET is_read=1,read_at=NOW() WHERE id=? AND user_id=?')->execute([$id,$u['id']]);out(200,['ok'=>true]);}
     }
@@ -899,6 +1019,11 @@ try {
         }
         if(($parts[2]??'')==='otp' && $method==='POST'){
             out(200,ShipperLedgerService::issueDeliveryOtp($pdo,$config,$u,(int)$id));
+        }
+        if(($parts[2]??'')==='proof' && $method==='POST'){
+            $res=OrderLifecycleService::attachDeliveryProof($pdo,$u,(int)$id,body());
+            foodhubInvalidateLiveCaches();
+            out(200,$res);
         }
     }
     if($resource==='orders') {

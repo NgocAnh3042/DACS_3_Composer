@@ -905,6 +905,7 @@ final class OrderDomainService {
         $hasHandoverCols = SchemaInspector::hasColumn($pdo, 'orders', 'handover_code')
             && SchemaInspector::hasColumn($pdo, 'orders', 'handover_confirmed_at');
         $hasDistCols = SchemaInspector::hasColumn($pdo, 'deliveries', 'estimated_distance_km');
+        $hasProofCols = SchemaInspector::hasColumn($pdo, 'deliveries', 'proof_image_url');
         $hasRefunds = SchemaInspector::hasTable($pdo, 'refund_requests');
         $hasReviews = SchemaInspector::hasTable($pdo, 'reviews');
         $hasDishReviews = SchemaInspector::hasTable($pdo, 'dish_reviews');
@@ -918,6 +919,7 @@ final class OrderDomainService {
             . ($hasPrepCols ? ', o.prep_minutes, o.estimated_ready_at' : '')
             . ($hasHandoverCols ? ', o.handover_code, o.handover_bag_count, o.handover_confirmed_at' : '')
             . ($hasDistCols ? ', de.estimated_distance_km, de.route_distance_km, de.estimated_minutes' : '')
+            . ($hasProofCols ? ', de.proof_image_url, de.proof_uploaded_at' : '')
             . ($hasPlateCol ? ', dr.vehicle_plate AS driver_vehicle_plate' : '')
             . ($needMerchantSnap ? ', (SELECT ofs.merchant_payable_vnd FROM order_financial_snapshots ofs WHERE ofs.order_id = o.id LIMIT 1) AS snap_merchant_payable_vnd' : '')
             . (($needRefundReviewMeta && $hasRefunds) ? ', (SELECT rr.status FROM refund_requests rr WHERE rr.order_id = o.id ORDER BY rr.id DESC LIMIT 1) AS refund_status' : '')
@@ -1131,6 +1133,8 @@ final class OrderDomainService {
                 'handoverCode' => $handoverCodeVal,
                 'handoverBagCount' => ($hasHandoverCols && $o['handover_bag_count'] !== null) ? (int)$o['handover_bag_count'] : 1,
                 'handoverConfirmedAt' => $hasHandoverCols ? ($o['handover_confirmed_at'] ?? null) : null,
+                'proofImageUrl' => $hasProofCols ? ($o['proof_image_url'] ?? null) : null,
+                'proofUploadedAt' => $hasProofCols ? ($o['proof_uploaded_at'] ?? null) : null,
                 'completedAt' => $o['completed_at'] ?? $o['delivered_at'] ?? null,
                 'status' => strtoupper((string)$o['status']),
                 'paymentMethod' => strtoupper((string)$o['payment_method']),

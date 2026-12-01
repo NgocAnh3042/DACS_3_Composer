@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -119,60 +120,78 @@ fun RestaurantFinanceScreen(
         modifier = modifier
             .fillMaxSize()
             .background(RestColors.Bg)
-            .statusBarsPadding()
     ) {
-        // Header
-        Surface(color = RestColors.Surface, modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        // Header FoodHub Blue thống nhất
+        RestTopHeader {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Tài chính", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = RestColors.Ink)
-                        Text("Kỳ: $fromDate → $toDate (+07:00)", fontSize = 12.sp, color = RestColors.Muted)
-                    }
-                    IconButton(
-                        onClick = { reloadNonce++ },
-                        enabled = !isLoading,
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = RestColors.Blue)
-                        } else {
-                            Icon(Icons.Default.Refresh, contentDescription = "Làm mới", tint = RestColors.Blue)
-                        }
-                    }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Tài chính", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(
+                        "Kỳ đối soát: $fromDate → $toDate (+07:00)",
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.86f)
+                    )
                 }
-
-                if (!permissionDenied) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(FinanceRangePreset.entries) { option ->
-                            FilterChip(
-                                selected = preset == option,
-                                onClick = {
-                                    if (option == FinanceRangePreset.CUSTOM) {
-                                        showCustomDialog = true
-                                    } else {
-                                        presetName = option.name
-                                    }
-                                },
-                                label = { Text(option.label, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = RestColors.Blue,
-                                    selectedLabelColor = Color.White
-                                )
-                            )
-                        }
+                RestHeaderIconButton(
+                    onClick = { reloadNonce++ },
+                    contentDescription = "Làm mới",
+                    enabled = !isLoading
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = "Làm mới", tint = Color.White, modifier = Modifier.size(21.dp))
                     }
                 }
             }
         }
-        HorizontalDivider(color = RestColors.Divider)
+
+        if (!permissionDenied) {
+            Surface(color = RestColors.Surface, modifier = Modifier.fillMaxWidth()) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(FinanceRangePreset.entries, key = { it.name }) { option ->
+                        val selected = preset == option
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                if (option == FinanceRangePreset.CUSTOM) {
+                                    showCustomDialog = true
+                                } else {
+                                    presetName = option.name
+                                }
+                            },
+                            label = {
+                                Text(
+                                    option.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = RestColors.Surface,
+                                labelColor = RestColors.InkSecondary,
+                                selectedContainerColor = RestColors.Blue,
+                                selectedLabelColor = Color.White
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = RestColors.Border,
+                                selectedBorderColor = RestColors.Blue
+                            )
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = RestColors.Divider)
+        }
 
         when {
             permissionDenied -> {
@@ -216,80 +235,113 @@ fun RestaurantFinanceScreen(
                         val period = fin.periodSummary
                         val allTime = fin.summary
 
-                        // 1. Thẻ chính ngay đầu trang: Thực nhận dự kiến trong kỳ + công nợ đối soát
-                        item {
-                            RestCard {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Thực nhận dự kiến trong kỳ", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = RestColors.InkSecondary)
-                                    Surface(color = RestColors.BlueSoft, shape = RoundedCornerShape(8.dp)) {
-                                        Text(
-                                            text = "HH ${fin.activePolicy.commissionRatePercent}% · ${fin.activePolicy.policyCode}",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = RestColors.Blue,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
+                        // 1. Thẻ Hero FoodHub Blue + bóc tách đối soát
+                        item(key = "finance-hero-summary") {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp),
+                                color = RestColors.Surface,
+                                border = BorderStroke(1.dp, RestColors.Border)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                Brush.linearGradient(
+                                                    colors = listOf(RestColors.Blue, RestColors.BlueDark)
+                                                )
+                                            )
+                                            .padding(16.dp)
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    "Thực nhận dự kiến trong kỳ",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color.White.copy(alpha = 0.90f)
+                                                )
+                                                Surface(
+                                                    color = Color.White.copy(alpha = 0.18f),
+                                                    shape = RoundedCornerShape(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "HH ${fin.activePolicy.commissionRatePercent}% · ${fin.activePolicy.policyCode}",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = formatVnd(period.netPayableVnd),
+                                                fontSize = 30.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White
+                                            )
+                                            Text(
+                                                text = "Không bao gồm phí giao hàng (trả tài xế) và phí dịch vụ khách trả cho sàn.",
+                                                fontSize = 12.sp,
+                                                color = Color.White.copy(alpha = 0.85f)
+                                            )
+                                        }
                                     }
-                                }
-                                Text(
-                                    text = formatVnd(period.netPayableVnd),
-                                    fontSize = 28.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = RestColors.Blue
-                                )
-                                Text(
-                                    text = "Không bao gồm phí giao hàng (trả tài xế) và phí dịch vụ khách trả cho sàn.",
-                                    fontSize = 12.sp,
-                                    color = RestColors.Muted
-                                )
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    BalanceBox("Đã chi trả", formatVnd(allTime.totalPaidVnd), RestColors.Green, Modifier.weight(1f))
-                                    BalanceBox("Chờ chi trả", formatVnd(allTime.totalRemainingPayableVnd), RestColors.Amber, Modifier.weight(1f))
-                                    BalanceBox("Đơn kỳ này", period.completedOrdersCount.toString(), RestColors.Ink, Modifier.weight(0.75f))
-                                }
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            BalanceBox("Đã chi trả", formatVnd(allTime.totalPaidVnd), RestColors.Green, Modifier.weight(1f))
+                                            BalanceBox("Chờ chi trả", formatVnd(allTime.totalRemainingPayableVnd), RestColors.Amber, Modifier.weight(1f))
+                                            BalanceBox("Đơn kỳ này", period.completedOrdersCount.toString(), RestColors.Ink, Modifier.weight(0.75f))
+                                        }
 
-                                HorizontalDivider(color = RestColors.Divider)
+                                        HorizontalDivider(color = RestColors.Divider)
 
-                                FinanceBreakdownRow("Tiền bán món trước giảm giá", period.itemsGrossVnd)
-                                if (period.merchantDiscountVnd > 0L) {
-                                    FinanceBreakdownRow("Giảm giá do quán tài trợ", -period.merchantDiscountVnd)
-                                }
-                                FinanceBreakdownRow("Hoa hồng FoodHub", -period.commissionVnd)
-                                if (period.refundDeductionVnd > 0L) {
-                                    FinanceBreakdownRow("Khấu trừ hoàn tiền quán chịu", -period.refundDeductionVnd)
-                                }
-                                if (period.adjustmentVnd != 0L) {
-                                    FinanceBreakdownRow("Điều chỉnh đối soát", period.adjustmentVnd)
-                                }
-                                HorizontalDivider(color = RestColors.Divider)
-                                FinanceBreakdownRow("Thực nhận dự kiến trong kỳ", period.netPayableVnd, bold = true)
+                                        FinanceBreakdownRow("Tiền bán món trước giảm giá", period.itemsGrossVnd)
+                                        if (period.merchantDiscountVnd > 0L) {
+                                            FinanceBreakdownRow("Giảm giá do quán tài trợ", -period.merchantDiscountVnd)
+                                        }
+                                        FinanceBreakdownRow("Hoa hồng FoodHub", -period.commissionVnd)
+                                        if (period.refundDeductionVnd > 0L) {
+                                            FinanceBreakdownRow("Khấu trừ hoàn tiền quán chịu", -period.refundDeductionVnd)
+                                        }
+                                        if (period.adjustmentVnd != 0L) {
+                                            FinanceBreakdownRow("Điều chỉnh đối soát", period.adjustmentVnd)
+                                        }
+                                        HorizontalDivider(color = RestColors.Divider)
+                                        FinanceBreakdownRow("Thực nhận dự kiến trong kỳ", period.netPayableVnd, bold = true)
 
-                                if (period.legacyUnallocatedOrdersCount > 0) {
-                                    Surface(color = RestColors.AmberSoft, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            text = "Có ${period.legacyUnallocatedOrdersCount} đơn lịch sử chưa có snapshot hoa hồng (tổng tiền món ${formatVnd(period.legacyUnallocatedSubtotalVnd)}) — không tự áp lại tỷ lệ hoa hồng hiện tại.",
-                                            fontSize = 11.sp,
-                                            color = RestColors.Amber,
-                                            modifier = Modifier.padding(8.dp)
-                                        )
+                                        if (period.legacyUnallocatedOrdersCount > 0) {
+                                            Surface(color = RestColors.AmberSoft, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                                Text(
+                                                    text = "Có ${period.legacyUnallocatedOrdersCount} đơn lịch sử chưa có snapshot hoa hồng (tổng tiền món ${formatVnd(period.legacyUnallocatedSubtotalVnd)}) — không tự áp lại tỷ lệ hoa hồng hiện tại.",
+                                                    fontSize = 11.sp,
+                                                    color = RestColors.Amber,
+                                                    modifier = Modifier.padding(8.dp)
+                                                )
+                                            }
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = { showInquiryDialog = true },
+                                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, RestColors.Blue.copy(alpha = 0.45f))
+                                        ) {
+                                            Text("Gửi yêu cầu kiểm tra chênh lệch", fontWeight = FontWeight.Bold, color = RestColors.Blue)
+                                        }
                                     }
-                                }
-
-                                OutlinedButton(
-                                    onClick = { showInquiryDialog = true },
-                                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, RestColors.Blue.copy(alpha = 0.45f))
-                                ) {
-                                    Text("Gửi yêu cầu kiểm tra chênh lệch", fontWeight = FontWeight.SemiBold, color = RestColors.Blue)
                                 }
                             }
                         }

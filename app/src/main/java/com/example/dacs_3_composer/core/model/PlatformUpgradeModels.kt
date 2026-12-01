@@ -243,3 +243,73 @@ data class AiPersonalizationPrefsDto(
     val typicalBudgetVnd: Long? = null,
     val updatedAt: String? = null
 )
+
+data class PlatformCategoryDto(
+    val id: String = "",
+    val name: String = "",
+    val slug: String = "",
+    val iconUrl: String = "",
+    val sortOrder: Int = 0,
+    val isActive: Boolean = true,
+    val dishCount: Int = 0
+)
+
+data class MerchantCopilotKpiDto(
+    val totalOrders30d: Int = 0,
+    val completedOrders30d: Int = 0,
+    val cancelledOrders30d: Int = 0,
+    val completionRatePercent: Double = 0.0,
+    val cancelRatePercent: Double = 0.0,
+    val grossRevenue30dVnd: Long = 0L,
+    val storeRatingAvg: Double = 0.0,
+    val storeRatingCount: Int = 0,
+    val outOfStockCount: Int = 0,
+    val unansweredReviewsCount: Int = 0
+)
+
+data class PeakHourDto(
+    val hour: Int = 0,
+    val windowLabel: String = "",
+    val orderCount: Int = 0
+)
+
+data class LowRatedDishDto(
+    val dishId: String = "",
+    val name: String = "",
+    val avgRating: Double = 0.0,
+    val reviewCount: Int = 0
+)
+
+data class CopilotInsightDto(
+    val severity: String = "info",
+    val title: String = "",
+    val detail: String = "",
+    val actionType: String = ""
+)
+
+data class CopilotReplyDraftDto(
+    val tone: String = "",
+    val text: String = ""
+)
+
+data class CopilotUnansweredReviewDto(
+    val reviewId: String = "",
+    val orderId: String = "",
+    val customerName: String = "",
+    val rating: Int = 5,
+    val comment: String = "",
+    val createdAt: String = "",
+    val suggestedReply: String = "",
+    val draftOptions: List<CopilotReplyDraftDto> = emptyList()
+)
+
+data class MerchantCopilotReportDto(
+    val storeName: String = "",
+    val windowDays: Int = 30,
+    val generatedAt: String = "",
+    val kpis: MerchantCopilotKpiDto = MerchantCopilotKpiDto(),
+    val peakHours: List<PeakHourDto> = emptyList(),
+    val lowRatedDishes: List<LowRatedDishDto> = emptyList(),
+    val insights: List<CopilotInsightDto> = emptyList(),
+    val unansweredReviews: List<CopilotUnansweredReviewDto> = emptyList()
+)

@@ -1,6 +1,8 @@
 package com.example.dacs_3_composer.feature.restaurant.manage
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +30,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.dacs_3_composer.feature.restaurant.common.RestCard
 import com.example.dacs_3_composer.feature.restaurant.common.RestColors
+import com.example.dacs_3_composer.feature.restaurant.common.RestHeaderIconButton
+import com.example.dacs_3_composer.feature.restaurant.common.RestTopHeader
 import com.example.dacs_3_composer.feature.restaurant.common.RestaurantWorkspaceViewModel
 import java.util.Locale
 
@@ -36,6 +40,8 @@ fun RestaurantManageHubScreen(
     workspaceViewModel: RestaurantWorkspaceViewModel,
     onStoreProfileClick: () -> Unit,
     onScheduleClick: () -> Unit,
+    onVouchersClick: () -> Unit = {},
+    onCopilotClick: () -> Unit = {},
     onStaffClick: () -> Unit,
     onReviewsClick: () -> Unit,
     onNotificationsClick: () -> Unit,
@@ -55,30 +61,35 @@ fun RestaurantManageHubScreen(
         modifier = modifier
             .fillMaxSize()
             .background(RestColors.Bg)
-            .statusBarsPadding()
     ) {
-        Surface(color = RestColors.Surface, modifier = Modifier.fillMaxWidth()) {
+        RestTopHeader {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Quản lý", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = RestColors.Ink)
-                IconButton(onClick = onMessagesClick, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Tin nhắn", tint = RestColors.InkSecondary)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Quản lý cửa hàng", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(
+                        "Thiết lập vận hành, nhân sự, thông báo và tài khoản",
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.86f)
+                    )
+                }
+                RestHeaderIconButton(onClick = onMessagesClick, contentDescription = "Tin nhắn") {
+                    Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Tin nhắn", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             }
         }
-        HorizontalDivider(color = RestColors.Divider)
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Thẻ hồ sơ quán gọn
-            item {
-                RestCard {
+            // Thẻ hồ sơ quán gọn chuẩn UI/UX Pro Max
+            item(key = "manage-store-profile") {
+                RestCard(contentPadding = PaddingValues(16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -86,9 +97,10 @@ fun RestaurantManageHubScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
+                                .size(58.dp)
                                 .clip(CircleShape)
-                                .background(RestColors.BlueSoft),
+                                .background(RestColors.BlueSoft)
+                                .border(1.5.dp, RestColors.Blue.copy(alpha = 0.35f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             val img = store?.avatarUrl?.takeIf { it.isNotBlank() } ?: store?.coverImage.orEmpty()
@@ -103,7 +115,7 @@ fun RestaurantManageHubScreen(
                                 Icon(Icons.Default.Storefront, contentDescription = null, tint = RestColors.Blue, modifier = Modifier.size(28.dp))
                             }
                         }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = store?.name?.ifBlank { "Cửa hàng của tôi" } ?: "Cửa hàng của tôi",
                                 fontSize = 16.sp,
@@ -120,19 +132,41 @@ fun RestaurantManageHubScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val ratingText = if ((store?.ratingCount ?: 0) > 0) {
-                                    "★ ${String.format(Locale.US, "%.1f", store?.rating ?: 0.0)} (${store?.ratingCount} đánh giá)"
-                                } else {
-                                    "Chưa có đánh giá"
+                                Surface(
+                                    color = RestColors.AmberSoft,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, RestColors.Amber.copy(alpha = 0.25f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Star,
+                                            contentDescription = null,
+                                            tint = Color(0xFFD97706),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = if ((store?.ratingCount ?: 0) > 0) {
+                                                "${String.format(Locale.US, "%.1f", store?.rating ?: 0.0)} (${store?.ratingCount})"
+                                            } else {
+                                                "Chưa có đánh giá"
+                                            },
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = RestColors.Amber
+                                        )
+                                    }
                                 }
-                                Text(ratingText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = RestColors.InkSecondary)
-                                Surface(color = RestColors.BlueSoft, shape = RoundedCornerShape(6.dp)) {
+                                Surface(color = RestColors.BlueSoft, shape = RoundedCornerShape(8.dp)) {
                                     Text(
                                         text = staffRoleLabel(caps?.staffRole ?: "owner"),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = RestColors.Blue,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
                             }
@@ -161,6 +195,22 @@ fun RestaurantManageHubScreen(
                         )
                         HorizontalDivider(color = RestColors.Divider, modifier = Modifier.padding(horizontal = 14.dp))
                     }
+                    if (caps?.canManageStore != false || caps?.canManageMenu == true) {
+                        ManageRowItem(
+                            icon = Icons.Default.LocalOffer,
+                            title = "Khuyến mãi & Voucher của quán",
+                            subtitle = "Tạo, bật/tắt mã giảm giá do quán tài trợ",
+                            onClick = onVouchersClick
+                        )
+                        HorizontalDivider(color = RestColors.Divider, modifier = Modifier.padding(horizontal = 14.dp))
+                    }
+                    ManageRowItem(
+                        icon = Icons.Default.AutoAwesome,
+                        title = "Trợ lý Vận hành AI (Copilot)",
+                        subtitle = "Phân tích giờ cao điểm, tỷ lệ hủy & mẫu trả lời đánh giá",
+                        onClick = onCopilotClick
+                    )
+                    HorizontalDivider(color = RestColors.Divider, modifier = Modifier.padding(horizontal = 14.dp))
                     if (caps?.canManageStaff == true || caps?.canManageStore == true) {
                         ManageRowItem(
                             icon = Icons.Default.Groups,

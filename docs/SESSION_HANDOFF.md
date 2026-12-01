@@ -1,6 +1,96 @@
 # Bàn giao phiên làm việc — FoodHub
 
-Cập nhật **30/11/2026**, múi giờ làm việc Asia/Bangkok (`+07:00`). Đọc trước khi tiếp tục dự án.
+Cập nhật **01/12/2026**, múi giờ làm việc Asia/Bangkok (`+07:00`). Đọc trước khi tiếp tục dự án.
+
+## Nâng cấp Thông báo đẩy FCM về điện thoại thật (Android + PHP Alwaysdata) — 01/12/2026
+
+- **Backend PHP (`backenddd/api/index.php`, `backenddd/domain/OrderLifecycleService.php`)** — ✅ **Đã đồng bộ live lên Alwaysdata** (`/home/chinh/private/foodhub/backups/phase12-20261201-084043`, SHA-256 & `php -l` đạt 100%):
+  - Nâng cấp `notifyUsers()` gửi chuẩn FCM HTTP v1 cho Android thật: bổ sung khối `android` với `priority = HIGH`, `ttl = 3600s`, `channel_id` khớp kênh ưu tiên cao (`foodhub_new_orders_v2` cho đơn mới nhà hàng/tài xế, `foodhub_alerts_v2` cho cập nhật đơn/chat/hệ thống), `sound = default`, `default_vibrate_timings = true`, `visibility = PUBLIC`, `notification_priority = PRIORITY_HIGH`; tự động xóa các `fcm_token` chết (`404 UNREGISTERED` / `INVALID_ARGUMENT`) khỏi `user_device_tokens`.
+  - Bổ sung `POST /device-tokens/unregister` & `DELETE /device-tokens` để gỡ mã thiết bị khỏi tài khoản cũ khi đăng xuất.
+  - Bổ sung `POST /notifications/test` gửi thông báo đẩy thật qua Google FCM v1 về chính điện thoại của tài khoản đang đăng nhập kèm báo cáo chẩn đoán (`tokensFound`, `sent`, `failed`, `pruned`, `oauthReady`).
+  - Bổ sung bắn thông báo `driver_available_order` tới các tài xế đang trực tuyến (`work_status = 'available'`) ngay khi Nhà hàng chuẩn bị xong đơn (`accepted`).
+- **Android (`AndroidManifest.xml`, `MainApplication.kt`, `FirebasePushService.kt`, `MainActivity.kt`, `AuthViewModel.kt`, `NotificationScreen.kt`, `NotificationSettingsScreen.kt`)**:
+  - Khai báo `<meta-data>` mặc định FCM (`default_notification_channel_id = foodhub_alerts_v2`, icon và màu xanh `#2159BC`) trong `AndroidManifest.xml` và tạo sẵn 2 kênh `IMPORTANCE_HIGH` (có chuông + rung + heads-up banner) ngay trong `MainApplication.onCreate()` để nhận thông báo đẩy cả khi app ở nền hoặc đã tắt hẳn.
+  - Sửa `MainActivity.handleNotificationIntent()` đọc cả khóa `foodhub_order_id` lẫn `orderId`/`type` thô từ khay thông báo FCM nền; tự đồng bộ token ngay khi người dùng vừa cấp quyền `POST_NOTIFICATIONS`; gọi `unregisterCurrentToken()` trước khi `auth.signOut()` để tránh lẫn thông báo giữa các tài khoản trên cùng một máy.
+  - Thêm thẻ trạng thái & nút **`Gửi thông báo thử về máy`** trong `NotificationScreen.kt` (Khách hàng) và `NotificationSettingsScreen.kt` (Nhà hàng).
+
+## Hoàn thành Lộ trình Giai đoạn 2 (3.1 Đặt món AI giọng nói • 3.2 Merchant Copilot • 2.2 Shipper Batch Delivery • 2.3 Cron tự động Alwaysdata • 4.1 Release R8 & GitHub CI) — 01/12/2026
+
+- **Backend PHP & Công cụ Cron (`backenddd/`)** — ✅ **Đã đồng bộ live lên TiDB Cloud + Alwaysdata ngày 01/12/2026** (`deploy-phase12-upgrade.py` + `verify-live-upgrade.py`; chưa push lên Git theo yêu cầu người dùng):
+  - **Sao lưu & TiDB Migration**: sao lưu tại `/home/chinh/private/foodhub/backups/phase12-20261201-041923` và `phase12-20261201-042232`; áp dụng thành công `deliveries.proof_image_url` và `deliveries.proof_uploaded_at` lên TiDB Cloud `food_delivery_app` (`57` bảng, bảo toàn 100% số dòng `users=23, stores=15, dishes=129, orders=23, payments=23, vouchers=8, deliveries=23`).
+  - **Đồng bộ nguyên tử 6 tệp PHP** (`CatalogVoucherService.php`, `MerchantCopilotService.php`, `OrderDomainService.php`, `OrderLifecycleService.php`, `tools/cron-maintenance.php`, `api/index.php`) với SHA-256 & `php -l` đạt 100%; sửa hàm kết nối DB của `cron-maintenance.php` sang `foodhubConnectDatabase($config['mysql'], true)` và thêm `--dry-run` / `--expire-minutes=N`; chạy CLI `--dry-run` trên Alwaysdata trả `ok: true`, chặn HTTP `403`.
+  - **Xác minh HTTPS live**: `verify-live-upgrade.py` đạt `live_https_verified: true` cho đủ 4 vai trò + xác minh trực tiếp `GET /platform-categories`, `GET /stores/mine/vouchers`, `GET /stores/mine/copilot` (`200 OK` dữ liệu thật Nhà hàng AnChin), `GET /orders` có `proofImageUrl`/`proofUploadedAt`.
+  - **3.2 AI Trợ lý Vận hành Nhà hàng (`backenddd/domain/MerchantCopilotService.php`, `backenddd/api/index.php`)**:
+    - `GET /stores/mine/copilot` (`?days=7..90`, mặc định `30`): phân tích KPI doanh thu/tỷ lệ hủy/điểm đánh giá, khung giờ cao điểm (`peakHours`), lý do hủy nhiều nhất, món đánh giá thấp (`<= 3.8★`), món đang tạm hết, danh sách đánh giá chưa trả lời kèm 3 mẫu phản hồi tiếng Việt (`warm`, `apologetic`, `concise`) và gợi ý hành động (`insights`).
+    - `POST /stores/mine/copilot/reply-draft`: sinh 3 mẫu phản hồi tiếng Việt theo giọng điệu cho đánh giá bất kỳ.
+  - **2.2 Ghép đơn cho Shipper (`backenddd/domain/OrderLifecycleService.php`)**:
+    - `acceptDelivery()` hỗ trợ **Batch Delivery tối đa 2 đơn gần tuyến**: nếu tài xế đang giao 1 đơn, cho phép nhận thêm đơn thứ 2 khi cùng cửa hàng hoặc khoảng cách lấy món `<= 2,5 km` và giao hàng `<= 4,0 km` (Haversine). Từ chối `409 DRIVER_BATCH_LIMIT_REACHED` ở đơn thứ 3 và `409 BATCH_ROUTE_TOO_FAR` nếu lệch tuyến.
+    - Khi hoàn tất 1 đơn (`COMPLETED`), kiểm tra số đơn đang giao còn lại trước khi đưa `drivers.work_status` về `available`.
+  - **2.3 Cron tự động trên Alwaysdata (`backenddd/tools/cron-maintenance.php`)**:
+    - Script thuần CLI (chặn HTTP với `403`, hỗ trợ `--dry-run`, `--expire-minutes=30`), chạy mỗi 5 phút 3 tác vụ: điều phối đơn hẹn giờ (`ScheduledOrderDispatcher`), tự hủy `pending_payment` quá hạn 30 phút kèm hoàn lượt voucher chống lặp, và tự mở lại quán/món hết hạn tạm nghỉ (`closed_until` / `unavailable_until`). Đã ghi rõ hướng dẫn cấu hình vào `docs/ALWAYSDATA.md`.
+- **Android Kotlin / Jetpack Compose & CI/CD**:
+  - **3.1 Đặt món AI bằng giọng nói (`MealAdvisorScreen.kt`)**: tích hợp `RecognizerIntent.ACTION_RECOGNIZE_SPEECH` (`vi-VN`), nút Micro `48dp` cạnh ô nhập và chip nhanh `"Đặt bằng giọng nói"`, tự gửi lời nói tiếng Việt vào AI Ordering Agent.
+  - **3.2 Giao diện AI Trợ lý Vận hành Nhà hàng (`PlatformUpgradeModels.kt`, `RestaurantCopilotScreen.kt`, `RestaurantManageHubScreen.kt`, `MainRouteContainerRestaurant.kt`)**: bảng KPI 30 ngày, thẻ gợi ý hành động mở thẳng Thực đơn/Đơn hàng/Voucher/Lịch bán/Đánh giá, biểu đồ cột giờ cao điểm, và danh sách đánh giá chưa trả lời có chọn 3 giọng điệu + sửa nhanh + gửi 1 chạm `POST /reviews/{id}/reply`.
+  - **2.2 Giao diện Ghép đơn Shipper (`ShipperViewModel.kt`, `ShipperDashboardScreen.kt`, `ShipperOrdersScreen.kt`, `ShipperDispatchStateTest.kt`)**: quản lý `activeDeliveryOrders` (tối đa 2 chuyến), phát GPS đồng thời tới cả 2 đơn trong RTDB, thêm bộ chuyển nhanh `Đơn 1` / `Đơn 2` trên Dashboard, dải gợi ý `"Ghép thêm đơn gần tuyến (1/2)"` và cập nhật tab `Đang giao (N/2)` + `Đơn chờ` (`canAccept = activeDeliveryOrders.size < 2`).
+  - **4.1 Build Release R8 mượt & GitHub Actions CI (`app/build.gradle.kts`, `app/proguard-rules.pro`, `.github/workflows/ci.yml`)**:
+    - Bật `isMinifyEnabled = true` và `isShrinkResources = true` cho `release` kèm bộ rule ProGuard/R8 bảo vệ đầy đủ Gson DTOs, Retrofit/OkHttp, Firebase, Cloudinary và MapLibre.
+    - Phát hiện và sửa lỗi ảnh `app/src/main/res/drawable/banner1.png` (dữ liệu thật là JPEG `FF D8 FF E0` khiến AAPT2 Release PNG crunching báo lỗi) bằng cách đổi đúng đuôi sang `banner1.jpg` (giữ nguyên `R.drawable.banner1`).
+    - Thêm pipeline `.github/workflows/ci.yml` tự động chạy PHP 8.2 lint + 6 bộ test backend và Android JUnit tests + Debug & Release R8 APK trên mỗi `push`/`pull_request` vào `main`.
+- **Kiểm thử tự động đã chạy (local)**:
+  - PHP 8.2: `php -l` sạch toàn bộ tệp sửa; cả **6 bộ test backend đạt 326 / 326 assertions PASS** (`customer`: 27/27, `restaurant`: 33/33, `lifecycle`: 59/59, `finance`: 165/165, `phase1`: 20/20, `phase2`: 22/22).
+  - Android: `.\gradlew.bat testAlwaysdataDebugUnitTest testLocalDebugUnitTest assembleAlwaysdataDebug assembleAlwaysdataRelease --no-daemon "-Djavax.net.ssl.trustStoreType=Windows-ROOT"` → **`BUILD SUCCESSFUL`** (cả JUnit tests, Debug APK và R8 Release APK đều đạt).
+  - **Lưu ý trạng thái hiện tại**: TiDB Cloud & Alwaysdata (cả Giai đoạn 1 + Giai đoạn 2) đã đồng bộ live và xác minh HTTPS 4 vai trò; **chưa push Git** (giữ nguyên local để người dùng kiểm tra trước), chưa thêm mục lịch chạy tự động trên giao diện web Alwaysdata Scheduled Tasks, và chưa kiểm thử trực tiếp trên điện thoại vật lý (cần cài APK Debug/Release mới lên máy).
+
+## Hoàn thành Lộ trình Giai đoạn 1 (1.1 UI Admin + Danh mục nền tảng • 1.2 Voucher riêng của Nhà hàng • 1.3 Ảnh giao hàng POD & Nâng cấp Chat ảnh) — 01/12/2026
+
+- **Backend PHP & Migration (`backenddd/`)** — *Chưa chạy migration trên TiDB Cloud / chưa đồng bộ live lên Alwaysdata (chờ xác nhận triển khai)*:
+  - Migration cộng thêm `backenddd/database/migrations/20261201_phase1_pod_and_categories.sql` + cập nhật `schema.sql`: thêm `deliveries.proof_image_url` (`VARCHAR(1024)`) và `deliveries.proof_uploaded_at` (`DATETIME`).
+  - Dịch vụ mới `backenddd/domain/CatalogVoucherService.php` + đấu nối trong `backenddd/api/index.php`:
+    - **1.1 CRUD Danh mục nền tảng** (`GET/POST/PATCH/DELETE /platform-categories`): tự tạo slug tiếng Việt không dấu, kiểm tra quyền `admin`, ẩn danh mục `is_active = 0` với vai trò không phải admin, khi xóa tự gỡ liên kết `dishes.platform_category_id = NULL`.
+    - **1.2 CRUD Voucher riêng của Nhà hàng** (`GET/POST/PATCH/DELETE /stores/mine/vouchers`): chỉ dành cho `seller` có quyền `canManageStore` hoặc `canManageMenu`, luôn ép `store_id = ownStoreId` và `funding_source = 'merchant'` (chặn tuyệt đối tạo mã sàn hoặc sửa mã quán khác), tự xóa cache `catalog-vouchers.json`.
+  - **1.3 Ảnh bằng chứng giao hàng (POD)** (`OrderLifecycleService.php`, `OrderDomainService.php`, `api/index.php`):
+    - `PATCH /orders/{id}` (`status = COMPLETED`) nhận thêm `proofImageUrl` (xác thực URL HTTPS hợp lệ) và lưu vào `deliveries.proof_image_url` / `proof_uploaded_at`.
+    - Bổ sung `POST /deliveries/{orderId}/proof` cho tài xế phụ trách / admin đính kèm ảnh khi `SHIPPING`/`COMPLETED`.
+    - `GET /orders` trả thêm `proofImageUrl` và `proofUploadedAt`.
+- **Android Kotlin / Jetpack Compose**:
+  - **1.1 Nâng cấp UI Admin (`ui-ux-pro-max`) & Danh mục nền tảng**:
+    - `AdminUi.kt`, `MainRouteContainerAdmin.kt`: chuẩn hóa bảng màu FoodHub Trắng/Xanh (`AdminBlue`, `AdminBlueDark`, `AdminBorder`, `AdminMuted` đạt WCAG AA), tạo `AdminTopHeader`, `AdminHeaderIconButton` (`48dp`), `AdminPanel` viền `1.dp` và thanh điều hướng đáy đồng bộ với 3 vai trò còn lại.
+    - Đồng bộ header xanh FoodHub trên cả 5 tab (`AdminDashboardContent.kt`, `AdminComplaintScreen.kt`, `AdminPaymentScreen.kt`, `CustomerTopBar.kt` — xóa `"Gourmet Admin"` & chuông rỗng, `AdminProfileContent.kt`).
+    - Màn hình mới `AdminPlatformCategoriesScreen.kt` (đấu nối qua `AdminProfileScreen` → `admin_categories`): thêm/sửa/ẩn-hiện/xóa `platform_categories` kèm tải ảnh icon Cloudinary.
+  - **1.2 Voucher riêng của Nhà hàng (`RestaurantVouchersScreen.kt`, `RestaurantManageHubScreen.kt`, `MainRouteContainerRestaurant.kt`)**:
+    - Màn hình quản lý mã khuyến mãi của quán trong tab **Quản lý → Khuyến mãi & Voucher của quán**: xem danh sách mã của riêng quán, bật/tắt nhanh, tạo/sửa/xóa mã (`%`, `VNĐ`, `Freeship`, đơn tối thiểu, giới hạn lượt, hạn dùng) với validation tại trường.
+  - **1.3 Proof of Delivery (POD) & Nâng cấp Chat gửi ảnh**:
+    - `ImageUploadService.kt`: bổ sung `folder` tùy chọn và `uploadBitmap()` nén JPEG tải ảnh chụp trực tiếp từ Camera lên Cloudinary.
+    - `ShipperViewModel.kt`, `ShipperOrderDetailScreen.kt`: bấm **Giao xong** mở hộp thoại chụp ảnh (`TakePicturePreview`) hoặc chọn từ thư viện (`delivery_proofs`), tải ảnh preview và gửi kèm `proofImageUrl` khi hoàn tất đơn; hiển thị thẻ ảnh POD đã lưu kèm phóng to toàn màn hình.
+    - `OrderDetailScreen.kt`: hiển thị thẻ **Ảnh xác nhận giao hàng từ tài xế** kèm thời điểm chụp và hộp thoại phóng to toàn màn hình cho Khách hàng.
+    - `ChatViewModel.kt`, `ChatDetailScreen.kt`: nâng cấp header xanh FoodHub, cố định bàn phím (`contentWindowInsets = WindowInsets(0)`), bổ sung nút **Thư viện + Camera**, thanh xem trước ảnh trước khi gửi kèm chú thích tùy chọn và bấm vào ảnh trong tin nhắn để phóng to toàn màn hình.
+- **Kiểm thử tự động đã chạy (local)**:
+  - PHP 8.2: `php -l` sạch toàn bộ tệp sửa; 5 bộ test đạt **304 / 304 assertions PASS** (`foodhub_phase1_features_test.php`: 20/20, `customer`: 27/27, `restaurant`: 33/33 — đã sửa lỗi cố định ngày `2026-11-30` sang ngày động, `lifecycle`: 59/59, `finance`: 165/165).
+  - Android: `.\gradlew.bat assembleAlwaysdataDebug testAlwaysdataDebugUnitTest testLocalDebugUnitTest --no-daemon "-Djavax.net.ssl.trustStoreType=Windows-ROOT"` → **`BUILD SUCCESSFUL`** (APK: `app/build/outputs/apk/alwaysdata/debug/app-alwaysdata-debug.apk`).
+  - `git diff --check`: sạch. Chưa kiểm thử trực tiếp trên điện thoại thật; chưa chạy migration `20261201_phase1_pod_and_categories.sql` lên TiDB Cloud và chưa đẩy PHP mới lên Alwaysdata (cần đồng bộ hosting & TiDB trước khi test live trên điện thoại).
+
+## Nâng cấp Giao diện Tài khoản Nhà hàng theo chuẩn `ui-ux-pro-max` (5 Tab • FoodHub Trắng/Xanh) — 01/12/2026
+
+- **Chuẩn hóa Design System & Điều hướng (`RestaurantThemeTokens.kt`, `MainRouteContainerRestaurant.kt`)**:
+  - Bổ sung bảng màu chuẩn FoodHub Trắng/Xanh (`RestColors.Blue` `#2159BC`, `BlueDark` `#163D85`, `Bg` `#F4F7FB`, `Border` `#DCE5F2`, `Muted` `#526075` đạt tương phản WCAG AA `>= 4.5:1`), bỏ `Locale("vi", "VN")` deprecated sang `Locale.forLanguageTag("vi-VN")`.
+  - Tạo bộ component tái sử dụng `RestTopHeader` (header gradient xanh FoodHub tôn trọng safe area `statusBarsPadding()`), `RestHeaderIconButton` (vùng chạm chuẩn Android `>= 48dp`) và `RestEmptyStateCard`.
+  - Đồng bộ thanh điều hướng đáy 5 tab (`MainRouteContainerRestaurant.kt`) nền trắng viền mảnh `1.dp` với pill chỉ báo xanh nhạt (`RestColors.BlueSoft`) và chữ/icon xanh FoodHub nhất quán cùng Khách hàng & Shipper.
+- **Tổng quan (`RestaurantScreen.kt`)**:
+  - Nâng cấp `OverviewTopHeader` sang header xanh FoodHub có avatar quán viền trắng, 3 nút nhanh `48dp` (Tin nhắn, Trợ giúp, Làm mới) và thanh **trạng thái nhận đơn live** nổi bật bên dưới kèm chấm trạng thái màu + nút `Tạm nghỉ ▾` / `Mở lại ▾`.
+  - Nâng cấp 3 ô công việc (`Đơn mới · Đang làm · Chờ bàn giao`) với thanh nhấn màu `3.dp` trên đỉnh, icon ngữ nghĩa và số đếm đậm dễ quét khi quán đông khách.
+  - Nâng cấp khối `TodayFinanceSummaryBlock` thành **thẻ Hero xanh FoodHub** hiển thị ngay **Thực nhận dự kiến hôm nay** + nhãn tỷ lệ hoa hồng, bên dưới là Tiền bán món, Chờ đối soát, Đơn hoàn tất và Đã chi trả.
+  - Nâng cấp danh sách `Món bán chạy` với huy hiệu thứ hạng `#1/#2/#3` và ảnh món có viền gọn.
+- **Đơn hàng (`RestaurantOrderScreen.kt`)**:
+  - Đồng bộ header xanh FoodHub (`48dp` nút Tin nhắn & Làm mới), thanh tìm kiếm + chip lọc `Hẹn giờ` viền rõ nét, `ScrollableTabRow` có thanh gạch chân xanh `3.dp`, dùng `itemsIndexed` khóa duy nhất (`ord-${o.id}-$idx`) và `RestEmptyStateCard` có nút xóa bộ lọc nhanh.
+- **Thực đơn (`RestaurantMenuScreen.kt`)**:
+  - Đồng bộ header xanh FoodHub kèm nút `Chọn nhiều` và nút trắng nổi bật `Thêm món`, thanh lọc trạng thái & danh mục sắc nét.
+  - **Tối ưu hiệu năng cuộn (`virtualize-lists`)**: tách danh sách món từ 1 `item` bao chung sang từng thẻ `itemsIndexed(filteredDishes, key = { idx, d -> "dish-${d.id}-$idx" })` ảo hóa thật trong `LazyColumn` giúp cuộn thực đơn nhiều món mượt hơn, kèm `RestEmptyStateCard` có nút thêm món/bỏ lọc.
+- **Tài chính & Quản lý (`RestaurantFinanceScreen.kt`, `RestaurantManageHubScreen.kt`, `StoreReviewsScreen.kt`)**:
+  - `RestaurantFinanceScreen`: đồng bộ header xanh FoodHub + thẻ Hero xanh nổi bật **Thực nhận dự kiến trong kỳ** tách rõ bảng bóc tách đối soát và công nợ.
+  - `RestaurantManageHubScreen` & `StoreReviewsScreen`: đồng bộ header xanh FoodHub, thay ký tự sao text (`★`) bằng icon vector Material `Icons.Default.Star` và bảo vệ `itemsIndexed` chống trùng key đánh giá (`srev-${rev.reviewType}-${rev.id}-$idx`).
+- **Kiểm thử tự động đã chạy (local)**:
+  - `.\gradlew.bat assembleAlwaysdataDebug testAlwaysdataDebugUnitTest testLocalDebugUnitTest --no-daemon "-Djavax.net.ssl.trustStoreType=Windows-ROOT"` → **`BUILD SUCCESSFUL`** (APK: `app/build/outputs/apk/alwaysdata/debug/app-alwaysdata-debug.apk`).
+  - `git diff --check`: thoát `0` sạch. Chưa kiểm thử thao tác trực tiếp trên điện thoại thật trong phiên này; chỉ thay đổi UI phía Android (không đổi PHP/TiDB).
 
 ## Sửa Lỗi Bàn Phím Đẩy Chat AI, Tối Ưu Tốc Độ Tải/Giảm Lag & Nâng Cấp Giao Diện Shipper (`ui-ux-pro-max`) — 30/11/2026
 

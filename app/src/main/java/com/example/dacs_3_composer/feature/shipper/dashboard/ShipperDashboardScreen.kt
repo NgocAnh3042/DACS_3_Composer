@@ -43,7 +43,7 @@ fun ShipperDashboardScreen(
 ) {
     val isReadyToWork by shipperViewModel.isReadyToWork.collectAsState()
     val availableOrders by shipperViewModel.availableOrders.collectAsState()
-    val activeDeliveryOrder by shipperViewModel.activeDeliveryOrder.collectAsState()
+    val activeDeliveryOrders by shipperViewModel.activeDeliveryOrders.collectAsState()
     val acceptingOrderId by shipperViewModel.acceptingOrderId.collectAsState()
     val isUpdatingOrderStatus by shipperViewModel.isUpdatingOrderStatus.collectAsState()
     val dispatchNotice by shipperViewModel.dispatchNotice.collectAsState()
@@ -54,6 +54,15 @@ fun ShipperDashboardScreen(
     val user by profileViewModel.user.collectAsState()
     val context = LocalContext.current
     var touchingMap by remember { mutableStateOf(false) }
+
+    // Đơn đang giao được chọn hiển thị bản đồ/thao tác (hỗ trợ ghép tối đa 2 đơn)
+    var selectedActiveOrderId by remember { mutableStateOf<String?>(null) }
+    val focusedActiveOrder = remember(activeDeliveryOrders, selectedActiveOrderId) {
+        activeDeliveryOrders.firstOrNull { it.id == selectedActiveOrderId } ?: activeDeliveryOrders.firstOrNull()
+    }
+    LaunchedEffect(focusedActiveOrder?.id) {
+        selectedActiveOrderId = focusedActiveOrder?.id
+    }
 
     // Đơn đang được tài xế chọn xem lộ trình ① Quán → ② Khách trên bản đồ lớn
     var selectedPreviewOrderId by remember { mutableStateOf<String?>(null) }
@@ -102,8 +111,8 @@ fun ShipperDashboardScreen(
         }
     }
 
-    LaunchedEffect(activeDeliveryOrder, locationPermissionState.status.isGranted) {
-        val order = activeDeliveryOrder
+    LaunchedEffect(focusedActiveOrder?.id, locationPermissionState.status.isGranted) {
+        val order = focusedActiveOrder
         if (order != null && locationPermissionState.status.isGranted) {
             shipperViewModel.startLocationUpdates(context, order.id)
         } else {
@@ -136,15 +145,15 @@ fun ShipperDashboardScreen(
                 ShipperCockpitKpiStrip(
                     todayIncome = todayIncome,
                     completedCount = completedCount,
-                    queueLabel = if (activeDeliveryOrder != null) "Đang giao" else "Đơn chờ",
-                    queueValue = if (activeDeliveryOrder != null) "1 chuyến" else "${availableOrders.size} đơn",
-                    queueHighlight = activeDeliveryOrder != null || availableOrders.isNotEmpty(),
+                    queueLabel = if (activeDeliveryOrders.isNotEmpty()) "Đang giao" else "Đơn chờ",
+                    queueValue = if (activeDeliveryOrders.isNotEmpty()) "${activeDeliveryOrders.size}/2 chuyến" else "${availableOrders.size} đơn",
+                    queueHighlight = activeDeliveryOrders.isNotEmpty() || availableOrders.isNotEmpty(),
                     onEarningsClick = onNavigateToEarnings
                 )
             }
 
-            if (activeDeliveryOrder != null) {
-                val activeOrder = activeDeliveryOrder!!
+            if (focusedActiveOrder != null) {
+                val activeOrder = focusedActiveOrder
                 item(key = "active-delivery-header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -153,20 +162,78 @@ fun ShipperDashboardScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Chuyến giao đang thực hiện",
+                                text = "Chuyến giao đang thực hiện (${activeDeliveryOrders.size}/2)",
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = ShipperColors.Ink
                             )
                             Text(
-                                text = "Hoàn tất chuyến này để quay về bản đồ chọn đơn mới",
+                                text = if (activeDeliveryOrders.size == 1) {
+                                    "Có thể ghép thêm 1 đơn gần tuyến (≤ 2,5 km lấy món, ≤ 4 km giao)"
+                                } else {
+                                    "Đang giao song song 2 đơn — chọn thẻ bên dưới để chuyển nhanh"
+                                },
                                 fontSize = 12.sp,
                                 color = ShipperColors.Secondary
                             )
                         }
+                        Surface(
+                            color = ShipperColors.PrimarySoft,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, ShipperColors.Primary.copy(alpha = 0.25f))
+                        ) {
+                            Text(
+                                text = "Ghép ${activeDeliveryOrders.size}/2",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ShipperColors.Primary
+                            )
+                        }
                     }
                 }
-                item(key = "active-delivery-card") {
+
+                if (activeDeliveryOrders.size > 1) {
+                    item(key = "active-batch-switcher") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            activeDeliveryOrders.forEachIndexed { idx, batchOrder ->
+                                val isSelected = batchOrder.id == activeOrder.id
+                                val shortCode = batchOrder.code.ifBlank { batchOrder.id.take(6) }
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { selectedActiveOrderId = batchOrder.id },
+                                    modifier = Modifier.weight(1f),
+                                    label = {
+                                        Text(
+                                            text = "Đơn ${idx + 1} • #$shortCode",
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = ShipperColors.Surface,
+                                        labelColor = ShipperColors.Secondary,
+                                        selectedContainerColor = ShipperColors.Primary,
+                                        selectedLabelColor = Color.White
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = isSelected,
+                                        borderColor = ShipperColors.Border,
+                                        selectedBorderColor = ShipperColors.Primary
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "active-delivery-card-${activeOrder.id}") {
                     ActiveDeliveryDetailCard(
                         onMapTouchChange = { touchingMap = it },
                         order = activeOrder,
@@ -179,6 +246,53 @@ fun ShipperDashboardScreen(
                         },
                         onCardClick = { onOrderClick(activeOrder.id) }
                     )
+                }
+
+                if (activeDeliveryOrders.size == 1 && availableOrders.isNotEmpty()) {
+                    item(key = "batch-addon-header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Ghép thêm đơn gần tuyến (${availableOrders.size})",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ShipperColors.Ink
+                            )
+                            Text(
+                                text = "Tối đa 2 đơn",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ShipperColors.Primary
+                            )
+                        }
+                    }
+                    item(key = "batch-addon-carousel") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(end = 12.dp)
+                        ) {
+                            itemsIndexed(availableOrders, key = { idx, o -> "batch-${o.id}-$idx" }) { idx, candidate ->
+                                DashboardAvailableOrderCard(
+                                    order = candidate,
+                                    isSelected = false,
+                                    orderIndexLabel = "Ghép #${idx + 1}",
+                                    onCardClick = { onOrderClick(candidate.id) },
+                                    onDetailClick = { onOrderClick(candidate.id) },
+                                    onAcceptClick = {
+                                        shipperViewModel.acceptOrder(candidate.id) { acceptedId ->
+                                            selectedActiveOrderId = acceptedId
+                                        }
+                                    },
+                                    isAccepting = acceptingOrderId == candidate.id,
+                                    canAccept = true,
+                                    modifier = Modifier.width(314.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             } else {
                 // Bản đồ điều phối lớn phong cách ShopeeFood Driver — hiển thị ngay trong khung nhìn đầu tiên

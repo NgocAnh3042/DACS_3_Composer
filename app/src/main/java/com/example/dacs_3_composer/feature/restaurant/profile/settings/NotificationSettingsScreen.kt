@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -16,8 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +32,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.dacs_3_composer.data.firebase.FirebasePushService
+import com.example.dacs_3_composer.data.remote.FoodHubClient
+import com.google.gson.JsonObject
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,7 +44,10 @@ fun NotificationSettingsScreen(
     viewModel: NotificationSettingsViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val detail = viewModel.restaurantDetail
+    var testingPush by remember { mutableStateOf(false) }
+    var pushResultMsg by remember { mutableStateOf<String?>(null) }
     val osNotificationsBlocked = remember(context) {
         val permDenied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -119,6 +127,59 @@ fun NotificationSettingsScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2159BC)),
                             shape = RoundedCornerShape(10.dp)
                         ) { Text("Mở cài đặt thông báo máy") }
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFEFF6FF),
+                    border = BorderStroke(1.dp, Color(0xFF2159BC).copy(alpha = 0.22f)),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Kiểm tra thông báo đẩy về điện thoại",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF163D85)
+                        )
+                        Text(
+                            text = pushResultMsg ?: "Gửi 1 thông báo thử qua Firebase Cloud Messaging để xác nhận chuông báo đơn mới hoạt động trên máy này.",
+                            fontSize = 12.sp,
+                            color = Color(0xFF3A4759)
+                        )
+                        OutlinedButton(
+                            enabled = !testingPush,
+                            onClick = {
+                                scope.launch {
+                                    testingPush = true
+                                    pushResultMsg = "Đang đồng bộ mã thiết bị và gửi thử..."
+                                    FirebasePushService.ensureNotificationChannels(context)
+                                    val synced = FirebasePushService.syncCurrentTokenBlocking()
+                                    if (!synced) {
+                                        pushResultMsg = "Chưa lấy được FCM token của máy. Kiểm tra mạng và thử lại."
+                                        testingPush = false
+                                        return@launch
+                                    }
+                                    val resp = runCatching {
+                                        FoodHubClient.api.create("notifications/test", JsonObject())
+                                    }.getOrNull()
+                                    val msg = resp?.body()?.getAsJsonObject("data")?.get("message")?.asString
+                                        ?: if (resp?.isSuccessful == true) "Đã gửi thông báo đẩy thử!" else "Gửi thông báo thử thất bại."
+                                    pushResultMsg = msg
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    testingPush = false
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF2159BC))
+                        ) {
+                            Text(
+                                text = if (testingPush) "Đang gửi..." else "Gửi thông báo đẩy thử",
+                                color = Color(0xFF2159BC),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }

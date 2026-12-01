@@ -47,8 +47,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
+        // Hỗ trợ cả intent nội bộ (foreground) và intent mặc định từ FCM system tray (background/killed)
         val orderId = intent?.getStringExtra(FirebasePushService.EXTRA_ORDER_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?: intent?.getStringExtra("orderId")
         val type = intent?.getStringExtra(FirebasePushService.EXTRA_NOTIFICATION_TYPE)
+            ?.takeIf { it.isNotBlank() }
+            ?: intent?.getStringExtra("type")
         if (!orderId.isNullOrBlank()) {
             FirebasePushService.dispatchOrderDeepLink(orderId, type)
         }
@@ -67,7 +72,12 @@ class MainActivity : ComponentActivity() {
                 val context = LocalContext.current
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission(),
-                    onResult = { }
+                    onResult = { granted ->
+                        if (granted) {
+                            FirebasePushService.ensureNotificationChannels(context)
+                            FirebasePushService.syncCurrentToken()
+                        }
+                    }
                 )
                 val requestNotificationPermission = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

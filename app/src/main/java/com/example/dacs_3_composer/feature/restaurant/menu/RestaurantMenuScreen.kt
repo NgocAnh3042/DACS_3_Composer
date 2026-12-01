@@ -6,11 +6,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -117,47 +119,59 @@ fun RestaurantMenuScreen(
         modifier = modifier
             .fillMaxSize()
             .background(RestColors.Bg)
-            .statusBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header gọn
-            Surface(color = RestColors.Surface, modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            // Header FoodHub Blue thống nhất
+            RestTopHeader {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Thực đơn", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = RestColors.Ink)
-                            Text(
-                                text = "${dishes.count { it.available && !it.isHidden && it.pausedUntil.isNullOrBlank() }} đang bán · ${dishes.size} tổng món",
-                                fontSize = 12.sp,
-                                color = RestColors.Muted
-                            )
-                        }
-                        if (canManageMenu) {
-                            TextButton(
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Thực đơn", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text(
+                            text = "${dishes.count { it.available && !it.isHidden && it.pausedUntil.isNullOrBlank() }} đang bán · ${dishes.size} tổng món",
+                            fontSize = 12.sp,
+                            color = Color.White.copy(alpha = 0.86f)
+                        )
+                    }
+                    if (canManageMenu) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
                                 onClick = {
                                     multiSelectMode = !multiSelectMode
                                     if (!multiSelectMode) selectedIds = emptySet()
-                                }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)),
+                                modifier = Modifier.heightIn(min = 44.dp)
                             ) {
-                                Text(
-                                    text = if (multiSelectMode) "Xong" else "Chọn nhiều",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = RestColors.Blue
-                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (multiSelectMode) "Xong" else "Chọn nhiều",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
                             }
                             Button(
                                 onClick = { editingDish = null; showEditor = true },
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = RestColors.Blue),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color.White,
+                                    contentColor = RestColors.Blue
+                                ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier.heightIn(min = 42.dp)
+                                modifier = Modifier.heightIn(min = 44.dp)
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -165,7 +179,15 @@ fun RestaurantMenuScreen(
                             }
                         }
                     }
+                }
+            }
 
+            // Thanh tìm kiếm + lọc trạng thái & danh mục
+            Surface(color = RestColors.Surface, modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it.take(50) },
@@ -179,7 +201,7 @@ fun RestaurantMenuScreen(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             unfocusedBorderColor = RestColors.Border,
                             focusedBorderColor = RestColors.Blue,
@@ -191,14 +213,23 @@ fun RestaurantMenuScreen(
 
                     // Lọc trạng thái Đang bán / Hết món / Đã ẩn
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(MenuStatusFilter.entries) { f ->
+                        items(MenuStatusFilter.entries, key = { it.name }) { f ->
+                            val selected = statusFilter == f
                             FilterChip(
-                                selected = statusFilter == f,
+                                selected = selected,
                                 onClick = { statusFilterName = f.name },
-                                label = { Text(f.label, fontSize = 12.sp) },
+                                label = { Text(f.label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                                 colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = RestColors.Surface,
+                                    labelColor = RestColors.InkSecondary,
                                     selectedContainerColor = RestColors.Blue,
                                     selectedLabelColor = Color.White
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = RestColors.Border,
+                                    selectedBorderColor = RestColors.Blue
                                 )
                             )
                         }
@@ -212,10 +243,18 @@ fun RestaurantMenuScreen(
                                 FilterChip(
                                     selected = picked,
                                     onClick = { selectedCategory = cat },
-                                    label = { Text(cat, fontSize = 12.sp) },
+                                    label = { Text(cat, fontSize = 12.sp, fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium) },
                                     colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = RestColors.Bg,
+                                        labelColor = RestColors.InkSecondary,
                                         selectedContainerColor = RestColors.BlueSoft,
                                         selectedLabelColor = RestColors.Blue
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = picked,
+                                        borderColor = RestColors.Border,
+                                        selectedBorderColor = RestColors.Blue.copy(alpha = 0.45f)
                                     )
                                 )
                             }
@@ -231,6 +270,7 @@ fun RestaurantMenuScreen(
                     Text(
                         text = "Chế độ chỉ xem: Tài khoản của bạn chưa được cấp quyền chỉnh sửa thực đơn.",
                         fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                         color = RestColors.Amber,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
@@ -242,51 +282,70 @@ fun RestaurantMenuScreen(
                     CircularProgressIndicator(color = RestColors.Blue)
                 }
             } else if (filteredDishes.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Không có món nào khớp bộ lọc hiện tại.", color = RestColors.Muted, fontSize = 14.sp)
+                Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) {
+                    RestEmptyStateCard(
+                        icon = Icons.Default.RestaurantMenu,
+                        title = if (dishes.isEmpty()) "Thực đơn chưa có món nào" else "Không có món khớp bộ lọc",
+                        subtitle = if (dishes.isEmpty()) {
+                            "Thêm món ăn kèm ảnh, giá và tùy chọn Size/Topping để khách bắt đầu đặt."
+                        } else {
+                            "Thử đổi trạng thái hoặc danh mục để xem các món khác trong thực đơn."
+                        },
+                        actionLabel = if (dishes.isEmpty() && canManageMenu) "Thêm món đầu tiên" else if (dishes.isNotEmpty()) "Hiện tất cả món" else null,
+                        onActionClick = if (dishes.isEmpty() && canManageMenu) {
+                            { editingDish = null; showEditor = true }
+                        } else if (dishes.isNotEmpty()) {
+                            { searchQuery = ""; statusFilterName = MenuStatusFilter.ALL.name; selectedCategory = "Tất cả" }
+                        } else null
+                    )
                 }
             } else {
+                // Virtualized LazyColumn items (1 card per dish) — smooth 60fps scrolling on large menus
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
                         top = 12.dp,
-                        bottom = if (multiSelectMode && selectedIds.isNotEmpty()) 92.dp else 20.dp
+                        bottom = if (multiSelectMode && selectedIds.isNotEmpty()) 96.dp else 24.dp
                     )
                 ) {
-                    item {
-                        RestCard(contentPadding = PaddingValues(0.dp)) {
-                            filteredDishes.forEachIndexed { idx, dish ->
-                                CompactMenuDishRow(
-                                    dish = dish,
-                                    canManageMenu = canManageMenu,
-                                    multiSelectMode = multiSelectMode,
-                                    isSelected = dish.id in selectedIds,
-                                    onSelectToggle = {
+                    itemsIndexed(filteredDishes, key = { idx, d -> "dish-${d.id}-$idx" }) { _, dish ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = RestColors.Surface,
+                            border = BorderStroke(
+                                width = if (dish.id in selectedIds) 1.5.dp else 1.dp,
+                                color = if (dish.id in selectedIds) RestColors.Blue else RestColors.Border
+                            )
+                        ) {
+                            CompactMenuDishRow(
+                                dish = dish,
+                                canManageMenu = canManageMenu,
+                                multiSelectMode = multiSelectMode,
+                                isSelected = dish.id in selectedIds,
+                                onSelectToggle = {
+                                    selectedIds = if (dish.id in selectedIds) selectedIds - dish.id else selectedIds + dish.id
+                                },
+                                onRowClick = {
+                                    if (multiSelectMode) {
                                         selectedIds = if (dish.id in selectedIds) selectedIds - dish.id else selectedIds + dish.id
-                                    },
-                                    onRowClick = {
-                                        if (multiSelectMode) {
-                                            selectedIds = if (dish.id in selectedIds) selectedIds - dish.id else selectedIds + dish.id
-                                        } else if (canManageMenu) {
-                                            editingDish = dish
-                                            showEditor = true
-                                        }
-                                    },
-                                    onQuickToggle = { viewModel.toggleDishAvailability(dish) },
-                                    onEdit = { editingDish = dish; showEditor = true },
-                                    onPause30m = { viewModel.pauseDish(dish, "30m") },
-                                    onOutToday = { viewModel.pauseDish(dish, "end_of_day") },
-                                    onDuplicate = { viewModel.duplicateDish(dish) },
-                                    onToggleHide = { viewModel.setDishHidden(dish, !dish.isHidden) },
-                                    onMoveTop = { viewModel.moveDishToTop(dish) },
-                                    onDelete = { deletingDish = dish }
-                                )
-                                if (idx < filteredDishes.lastIndex) {
-                                    HorizontalDivider(color = RestColors.Divider, modifier = Modifier.padding(horizontal = 12.dp))
-                                }
-                            }
+                                    } else if (canManageMenu) {
+                                        editingDish = dish
+                                        showEditor = true
+                                    }
+                                },
+                                onQuickToggle = { viewModel.toggleDishAvailability(dish) },
+                                onEdit = { editingDish = dish; showEditor = true },
+                                onPause30m = { viewModel.pauseDish(dish, "30m") },
+                                onOutToday = { viewModel.pauseDish(dish, "end_of_day") },
+                                onDuplicate = { viewModel.duplicateDish(dish) },
+                                onToggleHide = { viewModel.setDishHidden(dish, !dish.isHidden) },
+                                onMoveTop = { viewModel.moveDishToTop(dish) },
+                                onDelete = { deletingDish = dish }
+                            )
                         }
                     }
                 }
