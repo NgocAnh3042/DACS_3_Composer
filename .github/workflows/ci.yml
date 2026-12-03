@@ -61,7 +61,11 @@ jobs:
 
       - name: Run unit tests and assemble Debug + R8 Release APKs
         run: |
-          ./gradlew testAlwaysdataDebugUnitTest testLocalDebugUnitTest assembleAlwaysdataDebug assembleAlwaysdataRelease --no-daemon
+          # Keep Kotlin and R8 within the runner memory budget.
+          ./gradlew testAlwaysdataDebugUnitTest testLocalDebugUnitTest assembleAlwaysdataDebug assembleAlwaysdataRelease \
+            --no-daemon --max-workers=2 \
+            -Dorg.gradle.jvmargs='-Xmx3g -Dfile.encoding=UTF-8' \
+            -Pkotlin.daemon.jvmargs=-Xmx4g
 
       - name: Upload JUnit test reports
         if: always()
