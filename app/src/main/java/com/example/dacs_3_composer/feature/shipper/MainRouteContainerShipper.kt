@@ -61,42 +61,59 @@ fun MainRouteContainerShipper(
             && currentRoute?.startsWith("chat_detail") != true
 
     Scaffold(
-        floatingActionButton = { if (currentRoute == NavigationShipper.Dashboard.route) androidx.compose.material3.ExtendedFloatingActionButton(onClick = { navController.navigate("foodhub_support") }) { androidx.compose.material3.Text("Trợ lý FoodHub") } },
+        floatingActionButton = {
+            if (currentRoute == NavigationShipper.Dashboard.route) {
+                com.example.dacs_3_composer.core.ui.FoodHubAiFab(
+                    onClick = { navController.navigate("foodhub_support") { launchSingleTop = true } }
+                )
+            }
+        },
         contentWindowInsets = WindowInsets(0.dp),
         bottomBar = {
             if (shouldShowBottomBar && currentRoute != "foodhub_support") {
-                NavigationBar(
-                    modifier = Modifier.clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
-                    containerColor = Color.White,
-                    tonalElevation = 8.dp
+                Surface(
+                    color = Color.White,
+                    shadowElevation = 6.dp,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, com.example.dacs_3_composer.feature.shipper.common.ShipperColors.Border)
                 ) {
-                    navigationItems.forEach { item ->
-                        val isSelected = currentRoute == item.route
-                        NavigationBarItem(
-                            selected = isSelected,
-                            onClick = {
-                                if (currentRoute != item.route) {
-                                    navController.navigate(item.route) {
-                                        popUpTo(navController.graph.startDestinationId) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
+                    NavigationBar(
+                        containerColor = Color.White,
+                        tonalElevation = 0.dp
+                    ) {
+                        navigationItems.forEach { item ->
+                            val isSelected = currentRoute == item.route
+                            NavigationBarItem(
+                                selected = isSelected,
+                                onClick = {
+                                    if (currentRoute != item.route) {
+                                        navController.navigate(item.route) {
+                                            popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
                                     }
-                                }
-                            },
-                            icon = {
-                                item.icon?.let {
-                                    Icon(imageVector = it, contentDescription = item.title, modifier = Modifier.size(24.dp))
-                                }
-                            },
-                            label = { Text(text = item.title, style = MaterialTheme.typography.labelSmall) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                selectedTextColor = Color(0xFF1A56DB),
-                                indicatorColor = Color(0xFF1A56DB),
-                                unselectedIconColor = Color(0xFFC4C7C5),
-                                unselectedTextColor = Color(0xFF727785)
+                                },
+                                icon = {
+                                    item.icon?.let {
+                                        Icon(imageVector = it, contentDescription = item.title, modifier = Modifier.size(23.dp))
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = com.example.dacs_3_composer.feature.shipper.common.ShipperColors.Primary,
+                                    selectedTextColor = com.example.dacs_3_composer.feature.shipper.common.ShipperColors.Primary,
+                                    indicatorColor = com.example.dacs_3_composer.feature.shipper.common.ShipperColors.PrimarySoft,
+                                    unselectedIconColor = com.example.dacs_3_composer.feature.shipper.common.ShipperColors.Muted,
+                                    unselectedTextColor = com.example.dacs_3_composer.feature.shipper.common.ShipperColors.Secondary
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -179,7 +196,8 @@ fun MainRouteContainerShipper(
             ) { backStackEntry ->
                 val orderId = backStackEntry.arguments?.getString("orderId") ?: ""
                 ShipperOrderDetailScreen(
-                    orderId = orderId, 
+                    orderId = orderId,
+                    shipperViewModel = shipperViewModel,
                     onBackClick = { navController.popBackStack() },
                     onNavigateToChat = { convId -> navController.navigate("chat_detail/$convId") }
                 )

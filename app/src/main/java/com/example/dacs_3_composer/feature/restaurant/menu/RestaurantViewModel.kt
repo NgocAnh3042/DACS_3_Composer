@@ -1,25 +1,24 @@
 package com.example.dacs_3_composer.feature.restaurant.menu
 
 import android.net.Uri
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.dacs_3_composer.core.model.Dish
+import com.example.dacs_3_composer.core.model.DishOptionGroup
+import com.example.dacs_3_composer.data.remote.FoodHubClient
+import com.example.dacs_3_composer.data.repository.ActivityLogRepository
 import com.example.dacs_3_composer.data.repository.MenuRepository
 import com.example.dacs_3_composer.data.repository.RestaurantStoreRepository
-import com.example.dacs_3_composer.data.repository.ActivityLogRepository
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 class RestaurantViewModel : ViewModel() {
     private val repository = MenuRepository()
     private val activityLogRepository = ActivityLogRepository()
     private val auth = FirebaseAuth.getInstance()
-    private val TAG = "RestaurantViewModel"
 
     private val _dishes = MutableStateFlow<List<Dish>>(emptyList())
     val dishes: StateFlow<List<Dish>> = _dishes.asStateFlow()
@@ -27,164 +26,246 @@ class RestaurantViewModel : ViewModel() {
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    private val _isSaving = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
-    private val localDishes = mutableMapOf<String, Dish>()
 
-    private val restaurantId: String
-        get() = auth.currentUser?.uid ?: ""
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+
+    private val restaurantUid: String
+        get() = auth.currentUser?.uid.orEmpty()
 
     init {
         fetchDishes()
     }
 
     fun fetchDishes() {
-        val uid = restaurantId
-        if (uid.isEmpty()) return
+        if (restaurantUid.isEmpty()) return
         viewModelScope.launch {
             _isLoading.value = true
             try {
                 val store = RestaurantStoreRepository.ensureStore()
-                repository.getDishes(store.id, includeUnavailable = true).collect { dishList ->
-                    val idsOnServer = dishList.mapTo(mutableSetOf()) { it.id }
-                    localDishes.keys.removeAll(idsOnServer)
-                    _dishes.value = (localDishes.values + dishList).distinctBy { it.id }
-                    _isLoading.value = false
-                }
+                val fetched = FoodHubClient.list<Dish>(
+                    "dishes",
+                    mapOf("restaurantId" to store.id, "includeUnavailable" to "1")
+                )
+                _dishes.value = fetched
             } catch (e: Exception) {
-                _error.value = "Lỗi khi tải thực đơn: ${e.message}"
+                _error.value = FoodHubClient.extractReadableError(e, "Không tải được thực đơn.")
+            } finally {
                 _isLoading.value = false
             }
         }
     }
 
-    fun addDish(name: String, price: Double, category: String, description: String, imageUri: Uri?, uploadPreset: String = "ml_default") {
-        val uid = restaurantId
-        if (uid.isEmpty()) return
-        val pendingId = "pending-${UUID.randomUUID()}"
-        val pendingDish = Dish(id = pendingId, name = name, price = price, category = category,
-            description = description, imageUrl = imageUri?.toString().orEmpty(), available = true)
-        localDishes[pendingId] = pendingDish
-        _dishes.value = listOf(pendingDish) + _dishes.value
+    fun saveDishWithOptions(
+        existingDish: Dish?,
+        name: String,
+        price: Double,
+        category: String,
+        description: String,
+        imageUri: Uri?,
+        optionGroups: List<DishOptionGroup>,
+        idempotencyKey: String,
+        onSuccess: () -> Unit
+    ) {
+        if (restaurantUid.isEmpty() || _isSaving.value) return
         viewModelScope.launch {
-            _isLoading.value = true
+            _isSaving.value = true
             try {
-                var imageUrl = ""
+                val store = RestaurantStoreRepository.ensureStore()
+                var imageUrl = existingDish?.imageUrl.orEmpty()
                 if (imageUri != null) {
-                    imageUrl = repository.uploadImage(imageUri, uploadPreset)
+                    imageUrl = repository.uploadImage(imageUri, "ml_default")
                 }
-                val store = RestaurantStoreRepository.ensureStore()
-                val newDish = Dish(
-                    name = name,
-                    price = price,
-                    category = category,
-                    description = description,
-                    imageUrl = imageUrl,
-                    restaurantId = store.id,
-                    available = true
-                )
-                val savedId = repository.addDish(newDish)
-                localDishes.remove(pendingId)
-                val savedDish = newDish.copy(id = savedId)
-                localDishes[savedId] = savedDish
-                _dishes.value = listOf(savedDish) + _dishes.value.filterNot { it.id == pendingId || it.id == savedId }
-                
-                // 🎯 LOG ACTIVITY
-                activityLogRepository.logActivity(
-                    restaurantId = uid,
-                    type = "menu",
-                    title = "Thêm món mới",
-                    description = "Đã thêm món \"$name\" vào danh mục $category",
-                    imageUrl = imageUrl
-                )
-                
-                _isLoading.value = false
-            } catch (e: Exception) {
-                localDishes.remove(pendingId)
-                _dishes.value = _dishes.value.filterNot { it.id == pendingId }
-                _error.value = "Lỗi khi thêm món: ${e.message}"
-                _isLoading.value = false
-            }
-        }
-    }
 
-    fun updateDish(dish: Dish, newImageUri: Uri?, uploadPreset: String = "ml_default") {
-        val uid = restaurantId
-        viewModelScope.launch {
-            _isLoading.value = true
-            try {
-                var imageUrl = dish.imageUrl
-                if (newImageUri != null) {
-                    imageUrl = repository.uploadImage(newImageUri, uploadPreset)
+                val optionPayload = optionGroups.map { g ->
+                    mapOf(
+                        "id" to g.id.takeIf { it.isNotBlank() && !it.startsWith("tmp-") },
+                        "name" to g.name.trim(),
+                        "minSelect" to g.minSelect,
+                        "maxSelect" to g.maxSelect,
+                        "options" to g.options.map { o ->
+                            mapOf(
+                                "id" to o.id.takeIf { it.isNotBlank() && !it.startsWith("tmp-") },
+                                "name" to o.name.trim(),
+                                "extraPrice" to o.extraPrice,
+                                "available" to o.available
+                            )
+                        }
+                    )
                 }
-                val store = RestaurantStoreRepository.ensureStore()
-                val updatedDish = dish.copy(imageUrl = imageUrl, restaurantId = store.id)
-                repository.updateDish(updatedDish)
-                _dishes.value = _dishes.value.map { if (it.id == updatedDish.id) updatedDish else it }
 
-                // 🎯 LOG ACTIVITY
-                activityLogRepository.logActivity(
-                    restaurantId = uid,
-                    type = "menu",
-                    title = "Cập nhật thực đơn",
-                    description = "Đã thay đổi thông tin món \"${dish.name}\"",
-                    imageUrl = imageUrl
+                val payload = mutableMapOf<String, Any?>(
+                    "restaurantId" to store.id,
+                    "name" to name.trim(),
+                    "price" to price,
+                    "category" to category.trim(),
+                    "description" to description.trim(),
+                    "imageUrl" to imageUrl,
+                    "available" to (existingDish?.available ?: true),
+                    "isHidden" to (existingDish?.isHidden ?: false),
+                    "optionGroups" to optionPayload
                 )
 
-                _isLoading.value = false
-            } catch (e: Exception) {
-                _error.value = "Lỗi khi cập nhật: ${e.message}"
-                _isLoading.value = false
-            }
-        }
-    }
+                if (existingDish == null) {
+                    payload["idempotencyKey"] = idempotencyKey
+                    FoodHubClient.createObject("dishes", payload)
+                    logMenu("Thêm món mới", "Đã thêm món \"${name.trim()}\" vào danh mục ${category.trim()}", imageUrl)
+                    _notice.value = "Đã thêm món \"${name.trim()}\"."
+                } else {
+                    FoodHubClient.updateObject("dishes", existingDish.id, payload)
+                    logMenu("Cập nhật món", "Đã cập nhật món \"${name.trim()}\"", imageUrl)
+                    _notice.value = "Đã lưu thay đổi cho món \"${name.trim()}\"."
+                }
 
-    fun deleteDish(dishId: String) {
-        val uid = restaurantId
-        val dishName = _dishes.value.find { it.id == dishId }?.name ?: "Món ăn"
-        viewModelScope.launch {
-            _isLoading.value = true
-            try {
-                repository.deleteDish(dishId)
-                
-                // 🎯 LOG ACTIVITY
-                activityLogRepository.logActivity(
-                    restaurantId = uid,
-                    type = "menu",
-                    title = "Xóa món ăn",
-                    description = "Đã xóa món \"$dishName\" khỏi thực đơn"
-                )
-
-                _isLoading.value = false
+                FoodHubClient.invalidateCache("dishes", "stores", "categories")
+                fetchDishes()
+                onSuccess()
             } catch (e: Exception) {
-                _error.value = "Lỗi khi xóa món: ${e.message}"
-                _isLoading.value = false
+                _error.value = FoodHubClient.extractReadableError(e, "Chưa lưu được món ăn. Dữ liệu bạn nhập vẫn được giữ lại.")
+            } finally {
+                _isSaving.value = false
             }
         }
     }
 
     fun toggleDishAvailability(dish: Dish) {
-        val uid = restaurantId
-        viewModelScope.launch {
-            try {
-                val newState = !dish.available
-                val store = RestaurantStoreRepository.ensureStore()
-                val updatedDish = dish.copy(available = newState, restaurantId = store.id)
-                repository.updateDish(updatedDish)
+        bulkUpdateDishes(
+            dishIds = listOf(dish.id),
+            available = !dish.available,
+            pausePreset = if (!dish.available) "clear" else null,
+            successMessage = if (!dish.available) "Đã bật bán món \"${dish.name}\"." else "Đã chuyển \"${dish.name}\" sang hết món."
+        )
+    }
 
-                // 🎯 LOG ACTIVITY
-                activityLogRepository.logActivity(
-                    restaurantId = uid,
-                    type = "menu",
-                    title = if (newState) "Bật món ăn" else "Tắt món ăn",
-                    description = "Món \"${dish.name}\" hiện đang ${if (newState) "còn hàng" else "hết hàng"}"
-                )
+    fun pauseDish(dish: Dish, preset: String) {
+        val msg = if (preset == "30m") "Đã tạm ngừng \"${dish.name}\" trong 30 phút."
+        else "Đã đánh dấu \"${dish.name}\" hết hàng hôm nay."
+        bulkUpdateDishes(dishIds = listOf(dish.id), pausePreset = preset, successMessage = msg)
+    }
+
+    fun setDishHidden(dish: Dish, hidden: Boolean) {
+        bulkUpdateDishes(
+            dishIds = listOf(dish.id),
+            isHidden = hidden,
+            available = if (hidden) false else dish.available,
+            successMessage = if (hidden) "Đã ẩn món \"${dish.name}\" khỏi thực đơn khách." else "Đã hiện lại món \"${dish.name}\"."
+        )
+    }
+
+    fun duplicateDish(dish: Dish) {
+        if (_isSaving.value) return
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                FoodHubClient.post<Any>("dishes/${dish.id}/duplicate", emptyMap<String, Any>())
+                logMenu("Nhân bản món", "Đã nhân bản món \"${dish.name}\"")
+                FoodHubClient.invalidateCache("dishes", "categories")
+                fetchDishes()
+                _notice.value = "Đã nhân bản món \"${dish.name}\"."
             } catch (e: Exception) {
-                _error.value = "Không thể cập nhật trạng thái: ${e.message}"
+                _error.value = FoodHubClient.extractReadableError(e, "Không thể nhân bản món lúc này.")
+            } finally {
+                _isSaving.value = false
             }
         }
     }
-    fun clearError() {
-        _error.value = null
+
+    fun moveDishToTop(dish: Dish) {
+        val current = _dishes.value
+        val minSort = (current.minOfOrNull { it.sortOrder } ?: 0) - 1
+        viewModelScope.launch {
+            try {
+                val store = RestaurantStoreRepository.ensureStore()
+                FoodHubClient.post<Any>(
+                    "dishes/bulk",
+                    mapOf(
+                        "restaurantId" to store.id,
+                        "dishIds" to listOf(dish.id),
+                        "sortOrders" to listOf(mapOf("id" to dish.id, "sortOrder" to minSort))
+                    )
+                )
+                FoodHubClient.invalidateCache("dishes")
+                fetchDishes()
+                _notice.value = "Đã đưa \"${dish.name}\" lên đầu danh sách."
+            } catch (e: Exception) {
+                _error.value = FoodHubClient.extractReadableError(e, "Chưa đổi được thứ tự món.")
+            }
+        }
     }
+
+    fun bulkUpdateDishes(
+        dishIds: List<String>,
+        available: Boolean? = null,
+        pausePreset: String? = null,
+        isHidden: Boolean? = null,
+        category: String? = null,
+        successMessage: String = "Đã cập nhật hàng loạt thực đơn.",
+        onDone: () -> Unit = {}
+    ) {
+        if (dishIds.isEmpty() || _isSaving.value) return
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                val store = RestaurantStoreRepository.ensureStore()
+                val payload = mutableMapOf<String, Any?>(
+                    "restaurantId" to store.id,
+                    "dishIds" to dishIds
+                )
+                if (available != null) payload["available"] = available
+                if (pausePreset != null) payload["pausePreset"] = pausePreset
+                if (isHidden != null) payload["isHidden"] = isHidden
+                if (!category.isNullOrBlank()) payload["category"] = category.trim()
+
+                FoodHubClient.post<Any>("dishes/bulk", payload)
+                FoodHubClient.invalidateCache("dishes", "stores", "categories")
+                fetchDishes()
+                _notice.value = successMessage
+                onDone()
+            } catch (e: Exception) {
+                _error.value = FoodHubClient.extractReadableError(e, "Không thể cập nhật món.")
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    fun deleteDish(dishId: String) {
+        val dishName = _dishes.value.find { it.id == dishId }?.name ?: "Món ăn"
+        if (_isSaving.value) return
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                repository.deleteDish(dishId)
+                logMenu("Xóa món ăn", "Đã xóa món \"$dishName\" khỏi thực đơn")
+                FoodHubClient.invalidateCache("dishes", "categories")
+                fetchDishes()
+                _notice.value = "Đã xóa món \"$dishName\"."
+            } catch (e: Exception) {
+                _error.value = FoodHubClient.extractReadableError(e, "Không thể xóa món.")
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    private suspend fun logMenu(title: String, desc: String, imageUrl: String = "") {
+        if (restaurantUid.isBlank()) return
+        runCatching {
+            activityLogRepository.logActivity(
+                restaurantId = restaurantUid,
+                type = "menu",
+                title = title,
+                description = desc,
+                imageUrl = imageUrl
+            )
+        }
+    }
+
+    fun clearError() { _error.value = null }
+    fun clearNotice() { _notice.value = null }
 }

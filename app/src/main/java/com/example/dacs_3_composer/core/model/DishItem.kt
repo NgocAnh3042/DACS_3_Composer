@@ -11,5 +11,8 @@ data class DishItem(
 
     // 🌟 THÊM 2 DÒNG NÀY ĐỂ MANG THEO THÔNG TIN QUÁN ĂN
     val restaurantId: String = "",
-    val restaurantName: String = ""
+    val restaurantName: String = "",
+    val ratingAvg: Double = 0.0,
+    val ratingCount: Int = 0,
+    val hasRequiredOptions: Boolean = false
 )

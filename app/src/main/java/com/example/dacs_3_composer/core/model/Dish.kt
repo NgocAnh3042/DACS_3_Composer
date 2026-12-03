@@ -2,7 +2,6 @@ package com.example.dacs_3_composer.core.model
 
 import androidx.compose.runtime.Immutable
 
-//Gọi để thêm sửa xóa cho firebase
 @Immutable
 data class Dish(
     val id: String = "",
@@ -12,5 +11,16 @@ data class Dish(
     val category: String = "Tất cả",
     val description: String = "",
     val available: Boolean = true,
-    val restaurantId: String = ""
+    val pausedUntil: String? = null,
+    val isHidden: Boolean = false,
+    val sortOrder: Int = 0,
+    val restaurantId: String = "",
+    val restaurantName: String = "",
+    val restaurantOpen: Boolean = true,
+    val hasRequiredOptions: Boolean = false,
+    val stockQuantity: Int? = null,
+    val prepMinutes: Int? = null,
+    val ratingAvg: Double = 0.0,
+    val ratingCount: Int = 0,
+    val optionGroups: List<DishOptionGroup> = emptyList()
 )

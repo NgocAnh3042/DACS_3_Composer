@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,18 +28,43 @@ import com.example.dacs_3_composer.feature.admin.components.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AdminProfileContent(state: ProfileUiState, onRefresh: () -> Unit, onPickAvatar: () -> Unit,
-    onSave: (String, String, (Boolean) -> Unit) -> Unit, onOverview: () -> Unit, onUsers: () -> Unit,
-    onPromotions: () -> Unit, onSupport: () -> Unit, onLogout: () -> Unit) {
+fun AdminProfileContent(
+    state: ProfileUiState,
+    onRefresh: () -> Unit,
+    onPickAvatar: () -> Unit,
+    onSave: (String, String, (Boolean) -> Unit) -> Unit,
+    onOverview: () -> Unit,
+    onUsers: () -> Unit,
+    onPromotions: () -> Unit,
+    onCategories: () -> Unit = {},
+    onSupport: () -> Unit,
+    onLogout: () -> Unit
+) {
     var editing by remember { mutableStateOf(false) }
     var loggingOut by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    Scaffold(containerColor = AdminBackground, topBar = {
-        TopAppBar(title = { Text("Cá nhân quản trị", color = AdminInk, fontWeight = FontWeight.Bold, fontSize = 22.sp) },
-            actions = { IconButton(onClick = onRefresh, enabled = !state.isLoading && !state.isSaving) { Icon(Icons.Default.Refresh, "Làm mới hồ sơ", tint = AdminBlue) } },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White))
-    }) { padding ->
+    Scaffold(
+        containerColor = AdminBackground,
+        contentWindowInsets = WindowInsets(0.dp),
+        topBar = {
+            AdminTopHeader {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Cá nhân quản trị", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                        Text("Hồ sơ, danh mục nền tảng, ưu đãi và hỗ trợ", color = Color.White.copy(alpha = 0.86f), fontSize = 12.sp)
+                    }
+                    AdminHeaderIconButton(onClick = onRefresh, enabled = !state.isLoading && !state.isSaving) {
+                        Icon(Icons.Default.Refresh, "Làm mới hồ sơ", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (state.isLoading || state.isSaving) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = AdminBlue) }
             if (state.errorMessage != null) item { AdminPanel { Text(state.errorMessage, color = MaterialTheme.colorScheme.error); TextButton(onClick = onRefresh, enabled = !state.isSaving) { Text("Thử lại") } } }
@@ -85,15 +111,16 @@ fun AdminProfileContent(state: ProfileUiState, onRefresh: () -> Unit, onPickAvat
             }
             item { AdminPanel {
                 Text("Lối tắt quản trị", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = AdminInk)
+                ProfileShortcut("Danh mục nền tảng", "Thêm, sửa, ẩn và sắp xếp danh mục món toàn sàn", Icons.Default.Category, onCategories)
+                ProfileShortcut("Khuyến mãi", "Mã giảm giá và lượt sử dụng", Icons.Default.ConfirmationNumber, onPromotions)
                 ProfileShortcut("Tổng quan", "Doanh thu và hoạt động hệ thống", Icons.Default.Insights, onOverview)
                 ProfileShortcut("Người dùng", "Danh sách và vai trò tài khoản", Icons.Default.ManageAccounts, onUsers)
-                ProfileShortcut("Khuyến mãi", "Mã giảm giá và lượt sử dụng", Icons.Default.ConfirmationNumber, onPromotions)
                 ProfileShortcut("Hộp thư hỗ trợ", "Xem và trả lời hội thoại", Icons.Default.ChatBubbleOutline, onSupport)
             } }
             item {
                 OutlinedButton(onClick = { loggingOut = true }, enabled = !state.isSaving, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB42332))) {
-                    Icon(Icons.Default.Logout, null); Spacer(Modifier.width(8.dp)); Text("Đăng xuất tài khoản")
+                    Icon(Icons.AutoMirrored.Filled.Logout, null); Spacer(Modifier.width(8.dp)); Text("Đăng xuất tài khoản")
                 }
             }
         }

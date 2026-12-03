@@ -82,18 +82,29 @@ function foodhubConnectDatabase(array $mysql, bool $reuseForRead = true): PDO {
         return foodhubConnectDatabase($mysql, false);
     }
     if (!empty($mysql['ssl']['required']) && empty($verifiedPools[$poolKey])) {
-        try {
-            $status = $pdo->query("SHOW SESSION STATUS LIKE 'Ssl_cipher'")->fetch();
-        } catch (PDOException $error) {
-            if (!$reuseForRead || !in_array((int)($error->errorInfo[1] ?? 0), [2006, 2013], true)) throw $error;
-            unset($verifiedPools[$poolKey]);
-            return foodhubConnectDatabase($mysql, false);
-        }
-        if (empty($status['Value'])) {
-            throw new RuntimeException('Database không thiết lập được kết nối TLS.');
-        }
-        if ($reuseForRead) {
+        $tlsCacheKey = 'tls-ok-' . substr(hash('sha256', $poolKey), 0, 16) . '.json';
+        $tlsCached = ($reuseForRead && function_exists('foodhubReadJsonCache'))
+            ? foodhubReadJsonCache($tlsCacheKey, 600)
+            : null;
+        if (is_array($tlsCached) && !empty($tlsCached['ok'])) {
             $verifiedPools[$poolKey] = true;
+        } else {
+            try {
+                $status = $pdo->query("SHOW SESSION STATUS LIKE 'Ssl_cipher'")->fetch();
+            } catch (PDOException $error) {
+                if (!$reuseForRead || !in_array((int)($error->errorInfo[1] ?? 0), [2006, 2013], true)) throw $error;
+                unset($verifiedPools[$poolKey]);
+                return foodhubConnectDatabase($mysql, false);
+            }
+            if (empty($status['Value'])) {
+                throw new RuntimeException('Database không thiết lập được kết nối TLS.');
+            }
+            if ($reuseForRead) {
+                $verifiedPools[$poolKey] = true;
+                if (function_exists('foodhubWriteJsonCache')) {
+                    foodhubWriteJsonCache($tlsCacheKey, ['ok' => true]);
+                }
+            }
         }
     }
     return $pdo;

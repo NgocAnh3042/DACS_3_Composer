@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/domain/DomainException.php';
+require_once dirname(__DIR__) . '/domain/DishOptionService.php';
+require_once dirname(__DIR__) . '/domain/StoreHoursService.php';
+require_once dirname(__DIR__) . '/domain/OrderDomainService.php';
+require_once dirname(__DIR__) . '/domain/ShipperLedgerService.php';
+require_once dirname(__DIR__) . '/domain/FinancialEngineService.php';
+
 /**
  * Server-owned Conversational Ordering State Machine, Draft Store, Voucher Optimizer,
  * Verifiable Quote Engine (integer VND), and Idempotent Transaction-Safe Order Submitter.
@@ -1352,10 +1359,12 @@ final class AiOrderDraftService {
         $pastCode = (string)$pastOrder['code'];
         $pastStoreId = (int)$pastOrder['store_id'];
 
-        $stStmt = $pdo->prepare('SELECT id, name, is_open, status FROM stores WHERE id = ? AND deleted_at IS NULL LIMIT 1');
+        $hasClosedCol = SchemaInspector::hasColumn($pdo, 'stores', 'closed_until');
+        $stStmt = $pdo->prepare('SELECT id, name, is_open, status' . ($hasClosedCol ? ', closed_until, closure_reason' : '') . ' FROM stores WHERE id = ? AND deleted_at IS NULL LIMIT 1');
         $stStmt->execute([$pastStoreId]);
         $stRow = $stStmt->fetch(PDO::FETCH_ASSOC);
-        if (!$stRow || !(bool)$stRow['is_open'] || $stRow['status'] !== 'active') {
+        $pausedNow = $hasClosedCol && !empty($stRow['closed_until']) && strtotime((string)$stRow['closed_until']) > time();
+        if (!$stRow || !(bool)$stRow['is_open'] || $stRow['status'] !== 'active' || $pausedNow) {
             $sName = $stRow['name'] ?? 'nhà hàng trước đó';
             return [
                 'ok' => false,
@@ -1730,13 +1739,22 @@ final class AiOrderDraftService {
             $appliedVoucher = $voucherDiscovery['best'];
         }
 
-        $foodDiscountVnd = $appliedVoucher !== null ? (int)$appliedVoucher['foodDiscountVnd'] : 0;
-        $deliveryDiscountVnd = $appliedVoucher !== null ? (int)$appliedVoucher['deliveryDiscountVnd'] : 0;
-        $totalDiscountVnd = min($subtotalVnd + $deliveryFeeVnd, $foodDiscountVnd + $deliveryDiscountVnd);
-        $serviceFeeVnd = 0;
-        $taxVnd = 0;
-        $totalVnd = max(0, $subtotalVnd + $deliveryFeeVnd + $serviceFeeVnd + $taxVnd - $totalDiscountVnd);
         $paymentMethod = in_array($draft['paymentMethod'], ['cash', 'payos'], true) ? $draft['paymentMethod'] : 'cash';
+        $rawVoucherRow = null;
+        if ($appliedVoucher !== null && !empty($appliedVoucher['idInt'])) {
+            $vrSt = $pdo->prepare('SELECT * FROM vouchers WHERE id = ? LIMIT 1');
+            $vrSt->execute([(int)$appliedVoucher['idInt']]);
+            $rawVoucherRow = $vrSt->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+        $policy = FinancialEngineService::resolveEffectivePolicy($pdo, (int)$storeSnapshot['storeIdInt'], $now, $config);
+        $alloc = FinancialEngineService::computeOrderAllocation($subtotalVnd, $deliveryFeeVnd, $policy, $paymentMethod, $rawVoucherRow);
+
+        $foodDiscountVnd = $alloc['merchantFundedItemDiscountVnd'] + $alloc['platformItemDiscountVnd'];
+        $deliveryDiscountVnd = $alloc['merchantFundedShippingDiscountVnd'] + $alloc['platformShippingDiscountVnd'];
+        $totalDiscountVnd = $alloc['totalCustomerDiscountVnd'];
+        $serviceFeeVnd = $alloc['customerServiceFeeGrossVnd'];
+        $taxVnd = $alloc['taxAmountVnd'];
+        $totalVnd = $alloc['customerPayableVnd'];
 
         // Scheduled delivery validation & upcoming slot options + Smart Consent-Based Voucher Upsell
         $storeHours = self::getStoreHours($pdo, (int)$storeSnapshot['storeIdInt']);
@@ -2059,7 +2077,12 @@ final class AiOrderDraftService {
             }
 
             $storeId = (int)$quoteRow['store_id'];
-            $storeStmt = $pdo->prepare("SELECT id, name, latitude, longitude, is_open, status FROM stores WHERE id = ? AND deleted_at IS NULL" . $forUpdate);
+            $extraStoreCols = [];
+            foreach (['open_time', 'close_time', 'avg_prep_minutes', 'closed_until', 'closure_reason'] as $sc) {
+                if (SchemaInspector::hasColumn($pdo, 'stores', $sc)) $extraStoreCols[] = $sc;
+            }
+            $storeCols = 'id, name, latitude, longitude, is_open, status' . ($extraStoreCols ? (', ' . implode(', ', $extraStoreCols)) : '');
+            $storeStmt = $pdo->prepare("SELECT $storeCols FROM stores WHERE id = ? AND deleted_at IS NULL" . $forUpdate);
             $storeStmt->execute([$storeId]);
             $storeRow = $storeStmt->fetch(PDO::FETCH_ASSOC);
             if (!$storeRow || !(bool)$storeRow['is_open'] || $storeRow['status'] !== 'active') {
@@ -2071,6 +2094,19 @@ final class AiOrderDraftService {
                     'ok' => false,
                     'code' => 'store_closed',
                     'message' => 'Rất tiếc quán vừa đóng cửa nên chưa thể tạo đơn lúc này ạ.',
+                ];
+            }
+            try {
+                StoreHoursService::validateOrderTiming($pdo, $storeRow, null, $now);
+            } catch (FoodHubDomainException $shEx) {
+                $pdo->rollBack();
+                $pdo->prepare("UPDATE ai_order_idempotency SET status = 'failed', updated_at = ? WHERE user_id = ? AND idempotency_key = ?")
+                    ->execute([self::nowStr($now), $userId, $cleanIdem]);
+                self::transitionState($pdo, $draft, self::STATE_VALIDATION_FAILED, $now);
+                return [
+                    'ok' => false,
+                    'code' => 'store_closed',
+                    'message' => $shEx->getMessage(),
                 ];
             }
 
@@ -2116,28 +2152,34 @@ final class AiOrderDraftService {
                     ];
                 }
 
-                // Revalidate options if any
+                // Revalidate options via shared DishOptionService (required groups, min/max, ownership, availability)
                 $liveUnitVnd = (int)round((float)$dRow['price']);
-                $liveExtraVnd = 0;
-                $liveOptions = [];
+                $optIds = [];
                 foreach ($item['selectedOptions'] ?? [] as $selOpt) {
-                    $optId = (int)($selOpt['optionId'] ?? 0);
-                    $oStmt = $pdo->prepare('SELECT o.id, o.name, o.extra_price, o.is_available FROM options o JOIN dish_option_groups dog ON dog.option_group_id = o.option_group_id WHERE o.id = ? AND dog.dish_id = ? LIMIT 1');
-                    $oStmt->execute([$optId, $dishId]);
-                    $oRow = $oStmt->fetch(PDO::FETCH_ASSOC);
-                    if (!$oRow || !(bool)$oRow['is_available']) {
-                        $pdo->rollBack();
-                        $pdo->prepare("UPDATE ai_order_idempotency SET status = 'failed', updated_at = ? WHERE user_id = ? AND idempotency_key = ?")
-                            ->execute([self::nowStr($now), $userId, $cleanIdem]);
-                        return [
-                            'ok' => false,
-                            'code' => 'option_unavailable',
-                            'message' => 'Tùy chọn "' . ($selOpt['name'] ?? '') . '" vừa tạm hết. Mình kiểm tra lại món nhé!',
-                        ];
+                    if (isset($selOpt['optionId']) && is_numeric($selOpt['optionId'])) {
+                        $optIds[] = (int)$selOpt['optionId'];
                     }
-                    $ep = (int)round((float)$oRow['extra_price']);
-                    $liveExtraVnd += $ep;
-                    $liveOptions[] = ['optionId' => $optId, 'name' => (string)$oRow['name'], 'extraPriceVnd' => $ep];
+                }
+                try {
+                    $optValidated = DishOptionService::validateDishSelection($pdo, $dishId, (string)$dRow['name'], $optIds);
+                } catch (FoodHubDomainException $optEx) {
+                    $pdo->rollBack();
+                    $pdo->prepare("UPDATE ai_order_idempotency SET status = 'failed', updated_at = ? WHERE user_id = ? AND idempotency_key = ?")
+                        ->execute([self::nowStr($now), $userId, $cleanIdem]);
+                    return [
+                        'ok' => false,
+                        'code' => 'option_unavailable',
+                        'message' => $optEx->getMessage(),
+                    ];
+                }
+                $liveExtraVnd = (int)round($optValidated['extraTotal']);
+                $liveOptions = [];
+                foreach ($optValidated['options'] as $vo) {
+                    $liveOptions[] = [
+                        'optionId' => (int)$vo['optionId'],
+                        'name' => (string)$vo['name'],
+                        'extraPriceVnd' => (int)round((float)$vo['extraPrice']),
+                    ];
                 }
 
                 $lineTotalVnd = ($liveUnitVnd + $liveExtraVnd) * $qty;
@@ -2164,7 +2206,7 @@ final class AiOrderDraftService {
 
             // Revalidate voucher inside transaction with FOR UPDATE
             $quotedVoucherId = $quoteRow['voucher_id'] !== null ? (int)$quoteRow['voucher_id'] : null;
-            $liveDiscountVnd = 0;
+            $lockedVoucherRow = null;
             if ($quotedVoucherId !== null && $quotedVoucherId > 0) {
                 $vStmt = $pdo->prepare('SELECT * FROM vouchers WHERE id = ?' . $forUpdate);
                 $vStmt->execute([$quotedVoucherId]);
@@ -2194,24 +2236,25 @@ final class AiOrderDraftService {
                         'draft' => $fresh['draft'] ?? $draft,
                     ];
                 }
-
-                $vType = (string)$vRow['discount_type'];
-                $vVal = (float)$vRow['discount_value'];
-                $vCap = $vRow['max_discount'] !== null && (float)$vRow['max_discount'] > 0 ? (int)round((float)$vRow['max_discount']) : null;
-                if ($vType === 'percentage') {
-                    $raw = (int)floor(($liveSubtotalVnd * $vVal) / 100.0);
-                    $liveDiscountVnd = min($liveSubtotalVnd, $vCap !== null ? min($raw, $vCap) : $raw);
-                } elseif ($vType === 'fixed') {
-                    $liveDiscountVnd = min($liveSubtotalVnd + $liveDeliveryFeeVnd, (int)round($vVal));
-                } elseif ($vType === 'free_shipping') {
-                    $liveDiscountVnd = min($liveDeliveryFeeVnd, $vCap !== null ? min($liveDeliveryFeeVnd, $vCap) : $liveDeliveryFeeVnd);
-                }
+                $lockedVoucherRow = $vRow;
             }
 
-            $liveTotalVnd = max(0, $liveSubtotalVnd + $liveDeliveryFeeVnd - $liveDiscountVnd);
+            $paymentMethod = $quoteRow['payment_method'] === 'payos' ? 'payos' : 'cash';
+            $livePolicy = FinancialEngineService::resolveEffectivePolicy($pdo, $storeId, $now, $config);
+            $liveAlloc = FinancialEngineService::computeOrderAllocation(
+                $liveSubtotalVnd,
+                $liveDeliveryFeeVnd,
+                $livePolicy,
+                $paymentMethod,
+                $lockedVoucherRow
+            );
+
+            $liveDiscountVnd = $liveAlloc['totalCustomerDiscountVnd'];
+            $liveServiceFeeVnd = $liveAlloc['customerServiceFeeGrossVnd'];
+            $liveTotalVnd = $liveAlloc['customerPayableVnd'];
             $quotedTotalVnd = (int)$quoteRow['total_vnd'];
 
-            // MANDATORY PRICE CHANGE SAFETY: NEVER submit silently if live total differs from confirmed quote!
+            // MANDATORY PRICE & POLICY CHANGE SAFETY: NEVER submit silently if live total differs from confirmed quote!
             if ($liveTotalVnd !== $quotedTotalVnd || ($expectedTotalVnd !== null && $expectedTotalVnd !== $liveTotalVnd)) {
                 $pdo->rollBack();
                 $pdo->prepare("UPDATE ai_order_idempotency SET status = 'failed', updated_at = ? WHERE user_id = ? AND idempotency_key = ?")
@@ -2236,7 +2279,6 @@ final class AiOrderDraftService {
                 }
             }
 
-            $paymentMethod = $quoteRow['payment_method'] === 'payos' ? 'payos' : 'cash';
             $initialStatus = $paymentMethod === 'payos' ? 'pending_payment' : 'pending';
             $orderCode = 'FH' . date('ymd', $now) . strtoupper(bin2hex(random_bytes(4)));
 
@@ -2272,34 +2314,97 @@ final class AiOrderDraftService {
                 $statusLogNote .= ' ' . $schedTag;
             }
 
-            $insOrder = $pdo->prepare(
-                'INSERT INTO orders
-                 (code, customer_id, store_id, status, receiver_name, receiver_phone, delivery_address,
-                  delivery_lat, delivery_lng, customer_note, subtotal, delivery_fee, discount_amount,
-                  total_amount, payment_method, payment_status, placed_at, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending\', ?, ?, ?)'
-            );
+            $hasScheduledCol = SchemaInspector::hasColumn($pdo, 'orders', 'scheduled_for');
+            $hasServiceFeeCol = SchemaInspector::hasColumn($pdo, 'orders', 'service_fee');
             $nowStr = self::nowStr($now);
-            $insOrder->execute([
-                $orderCode,
-                $userId,
-                $storeId,
-                $initialStatus,
-                (string)$addrRow['receiver_name'],
-                (string)$addrRow['receiver_phone'],
-                (string)$addrRow['address_line'],
-                $addrRow['latitude'],
-                $addrRow['longitude'],
-                $finalCustomerNote !== '' ? $finalCustomerNote : null,
-                $liveSubtotalVnd,
-                $liveDeliveryFeeVnd,
-                $liveDiscountVnd,
-                $liveTotalVnd,
-                $paymentMethod,
-                $nowStr,
-                $nowStr,
-                $nowStr,
-            ]);
+            if ($hasScheduledCol && $hasServiceFeeCol) {
+                $insOrder = $pdo->prepare(
+                    'INSERT INTO orders
+                     (code, customer_id, store_id, status, receiver_name, receiver_phone, delivery_address,
+                      delivery_lat, delivery_lng, customer_note, subtotal, delivery_fee, service_fee, discount_amount,
+                      total_amount, payment_method, payment_status, scheduled_for, placed_at, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending\', ?, ?, ?, ?)'
+                );
+                $insOrder->execute([
+                    $orderCode,
+                    $userId,
+                    $storeId,
+                    $initialStatus,
+                    (string)$addrRow['receiver_name'],
+                    (string)$addrRow['receiver_phone'],
+                    (string)$addrRow['address_line'],
+                    $addrRow['latitude'],
+                    $addrRow['longitude'],
+                    $finalCustomerNote !== '' ? $finalCustomerNote : null,
+                    $liveSubtotalVnd,
+                    $liveDeliveryFeeVnd,
+                    $liveServiceFeeVnd,
+                    $liveDiscountVnd,
+                    $liveTotalVnd,
+                    $paymentMethod,
+                    $quotedScheduledFor,
+                    $nowStr,
+                    $nowStr,
+                    $nowStr,
+                ]);
+            } elseif ($hasScheduledCol) {
+                $insOrder = $pdo->prepare(
+                    'INSERT INTO orders
+                     (code, customer_id, store_id, status, receiver_name, receiver_phone, delivery_address,
+                      delivery_lat, delivery_lng, customer_note, subtotal, delivery_fee, discount_amount,
+                      total_amount, payment_method, payment_status, scheduled_for, placed_at, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending\', ?, ?, ?, ?)'
+                );
+                $insOrder->execute([
+                    $orderCode,
+                    $userId,
+                    $storeId,
+                    $initialStatus,
+                    (string)$addrRow['receiver_name'],
+                    (string)$addrRow['receiver_phone'],
+                    (string)$addrRow['address_line'],
+                    $addrRow['latitude'],
+                    $addrRow['longitude'],
+                    $finalCustomerNote !== '' ? $finalCustomerNote : null,
+                    $liveSubtotalVnd,
+                    $liveDeliveryFeeVnd,
+                    $liveDiscountVnd,
+                    $liveTotalVnd,
+                    $paymentMethod,
+                    $quotedScheduledFor,
+                    $nowStr,
+                    $nowStr,
+                    $nowStr,
+                ]);
+            } else {
+                $insOrder = $pdo->prepare(
+                    'INSERT INTO orders
+                     (code, customer_id, store_id, status, receiver_name, receiver_phone, delivery_address,
+                      delivery_lat, delivery_lng, customer_note, subtotal, delivery_fee, discount_amount,
+                      total_amount, payment_method, payment_status, placed_at, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending\', ?, ?, ?)'
+                );
+                $insOrder->execute([
+                    $orderCode,
+                    $userId,
+                    $storeId,
+                    $initialStatus,
+                    (string)$addrRow['receiver_name'],
+                    (string)$addrRow['receiver_phone'],
+                    (string)$addrRow['address_line'],
+                    $addrRow['latitude'],
+                    $addrRow['longitude'],
+                    $finalCustomerNote !== '' ? $finalCustomerNote : null,
+                    $liveSubtotalVnd,
+                    $liveDeliveryFeeVnd,
+                    $liveDiscountVnd,
+                    $liveTotalVnd,
+                    $paymentMethod,
+                    $nowStr,
+                    $nowStr,
+                    $nowStr,
+                ]);
+            }
             $orderId = (int)$pdo->lastInsertId();
 
             $insItem = $pdo->prepare(
@@ -2328,18 +2433,32 @@ final class AiOrderDraftService {
             }
 
             if ($quotedVoucherId !== null && $quotedVoucherId > 0 && $liveDiscountVnd > 0) {
-                $pdo->prepare('INSERT INTO order_vouchers (order_id, voucher_id, discount_amount) VALUES (?, ?, ?)')
-                    ->execute([$orderId, $quotedVoucherId, $liveDiscountVnd]);
+                if (SchemaInspector::hasColumn($pdo, 'order_vouchers', 'voucher_state')) {
+                    $pdo->prepare("INSERT INTO order_vouchers (order_id, voucher_id, discount_amount, voucher_state) VALUES (?, ?, ?, 'applied')")
+                        ->execute([$orderId, $quotedVoucherId, $liveDiscountVnd]);
+                } else {
+                    $pdo->prepare('INSERT INTO order_vouchers (order_id, voucher_id, discount_amount) VALUES (?, ?, ?)')
+                        ->execute([$orderId, $quotedVoucherId, $liveDiscountVnd]);
+                }
                 $pdo->prepare('UPDATE vouchers SET used_count = used_count + 1 WHERE id = ?')
                     ->execute([$quotedVoucherId]);
             }
 
+            $driverEarning = (float)$liveAlloc['driverPayableVnd'];
             $pdo->prepare('INSERT INTO order_status_logs (order_id, status, note, actor_user_id, created_at) VALUES (?, ?, ?, ?, ?)')
                 ->execute([$orderId, $initialStatus, $statusLogNote, $userId, $nowStr]);
-            $pdo->prepare('INSERT INTO deliveries (order_id, status, delivery_fee, created_at, updated_at) VALUES (?, \'unassigned\', ?, ?, ?)')
-                ->execute([$orderId, $liveDeliveryFeeVnd, $nowStr, $nowStr]);
+            if (SchemaInspector::hasColumn($pdo, 'deliveries', 'driver_earning')) {
+                $pdo->prepare('INSERT INTO deliveries (order_id, status, delivery_fee, driver_earning, created_at, updated_at) VALUES (?, \'unassigned\', ?, ?, ?, ?)')
+                    ->execute([$orderId, $liveDeliveryFeeVnd, $driverEarning, $nowStr, $nowStr]);
+            } else {
+                $pdo->prepare('INSERT INTO deliveries (order_id, status, delivery_fee, created_at, updated_at) VALUES (?, \'unassigned\', ?, ?, ?)')
+                    ->execute([$orderId, $liveDeliveryFeeVnd, $nowStr, $nowStr]);
+            }
             $pdo->prepare('INSERT INTO payments (order_id, provider, method, amount, status, created_at, updated_at) VALUES (?, ?, ?, ?, \'pending\', ?, ?)')
                 ->execute([$orderId, $paymentMethod, $paymentMethod, $liveTotalVnd, $nowStr, $nowStr]);
+
+            // Persist immutable per-order financial snapshot (`checkout_ai`) — identical formula to regular checkout!
+            FinancialEngineService::persistOrderSnapshot($pdo, $orderId, $storeId, $userId, $liveAlloc, 'checkout_ai', $now);
 
             $finalDraftState = $paymentMethod === 'payos' ? self::STATE_PAYMENT_PENDING : self::STATE_ORDER_CREATED;
             $pdo->prepare("UPDATE ai_order_quotes SET status = 'confirmed', confirmed_at = ? WHERE id = ?")
@@ -2386,7 +2505,7 @@ final class AiOrderDraftService {
             if ($quotedVoucherId !== null && function_exists('foodhubInvalidateJsonCache')) {
                 foodhubInvalidateJsonCache('catalog-vouchers.json');
             }
-            if (function_exists('notifyUser')) {
+            if ($paymentMethod === 'cash' && function_exists('notifyUser')) {
                 try {
                     $ownerQ = $pdo->prepare('SELECT m.owner_user_id FROM stores s JOIN merchants m ON m.id = s.merchant_id WHERE s.id = ?');
                     $ownerQ->execute([$storeId]);

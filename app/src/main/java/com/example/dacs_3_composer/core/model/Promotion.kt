@@ -16,5 +16,7 @@ data class Promotion(
     val description: String = "",
     val title: String = "",
     val status: String = "active", // "active", "expired"
-    val imageUrl: String = ""
+    val imageUrl: String = "",
+    val fundingSource: String = "PLATFORM", // "PLATFORM", "MERCHANT"
+    val storeId: String? = null
 )

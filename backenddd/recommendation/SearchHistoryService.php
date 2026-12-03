@@ -279,6 +279,29 @@ final class SearchHistoryService {
         return $deleted;
     }
 
+    public static function deleteItem(?PDO $db, int $userId, string $itemId, ?string $historyFile = null, ?string $recCacheFile = null): bool {
+        $cleanId = trim($itemId);
+        if ($cleanId === '') return false;
+        $deleted = false;
+        if ($db !== null && ctype_digit($cleanId) && self::hasTable($db, 'user_search_history')) {
+            $stmt = $db->prepare('DELETE FROM user_search_history WHERE id = ? AND user_id = ?');
+            $stmt->execute([(int)$cleanId, $userId]);
+            $deleted = $stmt->rowCount() > 0;
+        }
+        if ($historyFile !== null && is_file($historyFile)) {
+            $rows = self::readJsonList($historyFile);
+            $kept = array_values(array_filter($rows, static fn($r) => !((int)($r['userId'] ?? 0) === $userId && (string)($r['id'] ?? '') === $cleanId)));
+            if (count($kept) !== count($rows)) {
+                $deleted = true;
+                self::writeJson($historyFile, $kept);
+            }
+        }
+        if ($deleted) {
+            self::invalidateCache($recCacheFile);
+        }
+        return $deleted;
+    }
+
     public static function invalidateCache(?string $recCacheFile): void {
         if ($recCacheFile !== null && is_file($recCacheFile)) {
             @unlink($recCacheFile);

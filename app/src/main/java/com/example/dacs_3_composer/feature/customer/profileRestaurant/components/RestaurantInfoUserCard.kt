@@ -33,10 +33,12 @@ import java.util.Locale
 
 @Composable
 fun RestaurantInfoUserCard(restaurant: RestaurantDetail) {
-    val ratingText = if (restaurant.rating > 0.0) {
-        String.format(Locale.US, "%.1f", restaurant.rating)
-    } else {
-        "Mới"
+    val ratingText = when {
+        restaurant.ratingCount > 0 && restaurant.rating > 0.0 ->
+            "${String.format(Locale.US, "%.1f", restaurant.rating)} (${restaurant.ratingCount} đánh giá)"
+        restaurant.rating > 0.0 ->
+            String.format(Locale.US, "%.1f", restaurant.rating)
+        else -> "Chưa có đánh giá"
     }
     val timeText = restaurant.deliveryTime.let { raw ->
         if (raw.contains("phút") || raw.contains("min")) raw else "${raw} phút"
@@ -89,12 +91,16 @@ fun RestaurantInfoUserCard(restaurant: RestaurantDetail) {
 
             HorizontalDivider(color = Color(0xFFEEEEEE), modifier = Modifier.padding(vertical = 10.dp))
 
+            // Hàng 1: Đánh giá sao bên trái + Badge phí ship cố định 1 dòng bên phải (không bao giờ bị ép xuống dòng dọc)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(
                         imageVector = Icons.Default.Star,
                         contentDescription = "Đánh giá",
@@ -105,27 +111,50 @@ fun RestaurantInfoUserCard(restaurant: RestaurantDetail) {
                         text = " $ratingText",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF191C1D)
+                        color = Color(0xFF191C1D),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                Text(text = "⏱️ $timeText", fontSize = 12.sp, color = Color(0xFF42474E))
-                Text(text = "📍 $distanceText", fontSize = 12.sp, color = Color(0xFF42474E))
-
-                Spacer(modifier = Modifier.weight(1f))
 
                 Box(
                     modifier = Modifier
                         .background(Color(0xFFEAF2FA), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "Ship $feeText",
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF2159BC)
+                        color = Color(0xFF2159BC),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
+            }
+
+            // Hàng 2: Thời gian giao dự kiến và khoảng cách thực tế
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+            ) {
+                Text(
+                    text = "⏱️ $timeText",
+                    fontSize = 12.sp,
+                    color = Color(0xFF42474E),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "📍 $distanceText",
+                    fontSize = 12.sp,
+                    color = Color(0xFF42474E),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

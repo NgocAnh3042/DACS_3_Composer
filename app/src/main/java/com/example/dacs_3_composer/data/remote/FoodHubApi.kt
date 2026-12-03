@@ -20,6 +20,7 @@ import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.QueryMap
 import java.io.IOException
@@ -29,13 +30,26 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/**
+ * Structured API error carrying HTTP status, machine-readable backend `code`,
+ * and clean Vietnamese user-facing `message` (never raw JSON).
+ */
+class FoodHubApiException(
+    val statusCode: Int,
+    val errorCode: String?,
+    override val message: String,
+    val detailsJson: JsonObject? = null
+) : IOException(message)
 
 interface FoodHubApi {
     @GET("{resource}") suspend fun list(@Path(value = "resource", encoded = true) resource: String, @QueryMap filters: Map<String, String> = emptyMap()): Response<JsonObject>
     @GET("{resource}/{id}") suspend fun get(@Path(value = "resource", encoded = true) resource: String, @Path(value = "id", encoded = true) id: String): Response<JsonObject>
     @POST("{resource}") suspend fun create(@Path(value = "resource", encoded = true) resource: String, @Body payload: JsonObject): Response<JsonObject>
+    @PUT("{resource}/{id}") suspend fun put(@Path(value = "resource", encoded = true) resource: String, @Path(value = "id", encoded = true) id: String, @Body payload: JsonObject): Response<JsonObject>
     @PATCH("{resource}/{id}") suspend fun update(@Path(value = "resource", encoded = true) resource: String, @Path(value = "id", encoded = true) id: String, @Body payload: JsonObject): Response<JsonObject>
     @DELETE("{resource}/{id}") suspend fun delete(@Path(value = "resource", encoded = true) resource: String, @Path(value = "id", encoded = true) id: String): Response<JsonObject>
 }
@@ -47,6 +61,7 @@ object FoodHubClient {
     private data class CacheEntry(val json: JsonElement, val expiresAtMs: Long)
 
     private val responseCache = ConcurrentHashMap<String, CacheEntry>()
+    private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
 
     @Volatile private var cachedTokenUid: String? = null
     @Volatile private var cachedIdToken: String? = null
@@ -91,21 +106,62 @@ object FoodHubClient {
     private fun computeCacheTtlMs(resource: String, filters: Map<String, String>): Long {
         if (filters["includeUnavailable"] == "1") return 0L
         return when (resource) {
-            "stores", "dishes", "categories", "promotions", "vouchers", "addresses" -> 60_000L
-            "users" -> 60_000L
+            "stores", "dishes", "categories", "promotions", "vouchers", "addresses" -> 180_000L
+            "users" -> 120_000L
+            "reviews", "favorites", "admin/fee-policies", "drivers/me/ledger" -> 20_000L
+            "orders", "orders/available", "drivers" -> 6_000L
             else -> 0L
         }
     }
 
+    fun invalidateCache(vararg resources: String) {
+        resources.forEach { invalidateCacheForResource(it) }
+    }
+
     private fun invalidateCacheForResource(resource: String) {
-        when (resource) {
-            "dishes" -> responseCache.keys.removeIf { it.startsWith("dishes:") || it.startsWith("categories:") }
-            "stores" -> responseCache.keys.removeIf { it.startsWith("stores:") || it.startsWith("dishes:") || it.startsWith("categories:") }
+        val base = resource.substringBefore('/')
+        com.example.dacs_3_composer.data.repository.StaleListRepository.invalidate(base)
+        when (base) {
+            "dishes" -> responseCache.keys.removeIf { it.startsWith("dishes:") || it.startsWith("stores:") || it.startsWith("categories:") }
+            "stores", "reviews", "favorites" -> responseCache.keys.removeIf { it.startsWith("stores:") || it.startsWith("dishes:") || it.startsWith("categories:") || it.startsWith("favorites:") || it.startsWith("reviews:") || it.startsWith("drivers:") }
             "addresses" -> responseCache.keys.removeIf { it.startsWith("addresses:") }
             "users" -> responseCache.keys.removeIf { it.startsWith("users:") || it.startsWith("stores:") || it.startsWith("dishes:") }
-            "promotions", "vouchers", "orders" -> responseCache.keys.removeIf { it.startsWith("promotions:") || it.startsWith("vouchers:") }
-            else -> responseCache.keys.removeIf { it.startsWith("$resource:") }
+            "deliveries", "orders", "drivers" -> responseCache.keys.removeIf { it.startsWith("orders") || it.startsWith("drivers") || it.startsWith("admin") || it.startsWith("stores:") }
+            "promotions", "vouchers", "admin" -> responseCache.keys.removeIf { it.startsWith("promotions:") || it.startsWith("vouchers:") || it.startsWith("stores:") || it.startsWith("admin") }
+            else -> responseCache.keys.removeIf { it.startsWith("$base:") }
         }
+    }
+
+    fun parseApiException(statusCode: Int, rawBody: String?): FoodHubApiException {
+        val parsed = rawBody?.takeIf { it.isNotBlank() }?.let {
+            runCatching { gson.fromJson(it, JsonObject::class.java) }.getOrNull()
+        }
+        val code = parsed?.get("code")?.takeIf { !it.isJsonNull }?.asString
+        val msg = parsed?.get("message")?.takeIf { !it.isJsonNull }?.asString
+            ?: parsed?.get("error")?.takeIf { !it.isJsonNull }?.asString
+            ?: when (statusCode) {
+                401 -> "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
+                403 -> "Bạn không có quyền thực hiện thao tác này."
+                404 -> "Không tìm thấy dữ liệu yêu cầu."
+                409 -> "Dữ liệu vừa thay đổi trạng thái. Vui lòng tải lại."
+                422 -> "Thông tin gửi lên chưa hợp lệ."
+                503 -> "Dịch vụ tạm thời gián đoạn. Vui lòng thử lại sau ít phút."
+                else -> "Lỗi kết nối máy chủ ($statusCode)."
+            }
+        val details = parsed?.get("details")?.takeIf { it.isJsonObject }?.asJsonObject
+        return FoodHubApiException(statusCode, code, msg, details)
+    }
+
+    fun extractReadableError(error: Throwable, fallback: String = "Đã xảy ra lỗi kết nối. Vui lòng thử lại."): String {
+        if (error is FoodHubApiException) return error.message
+        val raw = error.message?.trim().orEmpty()
+        if (raw.startsWith("{") && raw.endsWith("}")) {
+            val obj = runCatching { gson.fromJson(raw, JsonObject::class.java) }.getOrNull()
+            val clean = obj?.get("message")?.takeIf { !it.isJsonNull }?.asString
+                ?: obj?.get("error")?.takeIf { !it.isJsonNull }?.asString
+            if (!clean.isNullOrBlank()) return clean
+        }
+        return raw.ifBlank { fallback }
     }
 
     val gson: Gson = GsonBuilder()
@@ -138,17 +194,32 @@ object FoodHubClient {
         return withContext(Dispatchers.IO) {
             val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
             val ttl = computeCacheTtlMs(resource, filters)
-            val cacheKey = if (ttl > 0L) "$resource:list:$uid:${filters.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }}" else ""
+            val reqKey = "$resource:list:$uid:${filters.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }}"
             if (ttl > 0L) {
-                val hit = responseCache[cacheKey]
+                val hit = responseCache[reqKey]
                 if (hit != null && System.currentTimeMillis() < hit.expiresAtMs && hit.json.isJsonArray) {
                     return@withContext hit.json.asJsonArray.map { gson.fromJson(it, itemClass) }
                 }
             }
-            val response = api.list(resource, filters)
-            if (!response.isSuccessful) error(response.errorBody()?.string() ?: "API lỗi ${response.code()}")
-            val array = response.body()?.getAsJsonArray("data") ?: JsonArray()
-            if (ttl > 0L) responseCache[cacheKey] = CacheEntry(array, System.currentTimeMillis() + ttl)
+            val newDeferred = CompletableDeferred<JsonElement>()
+            val existing = inFlightRequests.putIfAbsent(reqKey, newDeferred)
+            val array = if (existing != null) {
+                existing.await().asJsonArray
+            } else {
+                try {
+                    val response = api.list(resource, filters)
+                    if (!response.isSuccessful) throw parseApiException(response.code(), response.errorBody()?.string())
+                    val fetched = response.body()?.getAsJsonArray("data") ?: JsonArray()
+                    if (ttl > 0L) responseCache[reqKey] = CacheEntry(fetched, System.currentTimeMillis() + ttl)
+                    newDeferred.complete(fetched)
+                    fetched
+                } catch (t: Throwable) {
+                    newDeferred.completeExceptionally(t)
+                    throw t
+                } finally {
+                    inFlightRequests.remove(reqKey, newDeferred)
+                }
+            }
             array.map { gson.fromJson(it, itemClass) }
         }
     }
@@ -157,33 +228,97 @@ object FoodHubClient {
         return withContext(Dispatchers.IO) {
             val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
             val ttl = computeCacheTtlMs(resource, emptyMap())
-            val cacheKey = if (ttl > 0L) "$resource:get:$uid:$id" else ""
+            val reqKey = "$resource:get:$uid:$id"
             if (ttl > 0L) {
-                val hit = responseCache[cacheKey]
+                val hit = responseCache[reqKey]
                 if (hit != null && System.currentTimeMillis() < hit.expiresAtMs) {
                     return@withContext gson.fromJson(hit.json, itemClass)
                 }
             }
-            val response = api.get(resource, id)
-            if (!response.isSuccessful) error(response.errorBody()?.string() ?: "API lỗi ${response.code()}")
-            val value = response.body()?.get("data") ?: error("API không trả dữ liệu")
-            if (ttl > 0L) responseCache[cacheKey] = CacheEntry(value, System.currentTimeMillis() + ttl)
+            val newDeferred = CompletableDeferred<JsonElement>()
+            val existing = inFlightRequests.putIfAbsent(reqKey, newDeferred)
+            val value = if (existing != null) {
+                existing.await()
+            } else {
+                try {
+                    val response = api.get(resource, id)
+                    if (!response.isSuccessful) throw parseApiException(response.code(), response.errorBody()?.string())
+                    val fetched = response.body()?.get("data") ?: throw FoodHubApiException(500, "EMPTY_RESPONSE", "Máy chủ không trả về dữ liệu.")
+                    if (ttl > 0L) responseCache[reqKey] = CacheEntry(fetched, System.currentTimeMillis() + ttl)
+                    newDeferred.complete(fetched)
+                    fetched
+                } catch (t: Throwable) {
+                    newDeferred.completeExceptionally(t)
+                    throw t
+                } finally {
+                    inFlightRequests.remove(reqKey, newDeferred)
+                }
+            }
             gson.fromJson(value, itemClass)
         }
     }
 
-    suspend fun createObject(resource: String, value: Any?): String {
+    suspend fun createObject(resource: String, value: Any?): String = withContext(Dispatchers.IO) {
         val response = api.create(resource, gson.toJsonTree(value).asJsonObject)
-        if (!response.isSuccessful) error(response.errorBody()?.string() ?: "API lỗi ${response.code()}")
+        if (!response.isSuccessful) throw parseApiException(response.code(), response.errorBody()?.string())
         invalidateCacheForResource(resource)
-        return response.body()?.get("id")?.asString ?: ""
+        response.body()?.get("id")?.asString ?: ""
     }
 
-    suspend fun updateObject(resource: String, id: String, value: Any?) {
+    suspend fun updateObject(resource: String, id: String, value: Any?) = withContext(Dispatchers.IO) {
         val response = api.update(resource, id, gson.toJsonTree(value).asJsonObject)
-        if (!response.isSuccessful) error(response.errorBody()?.string() ?: "API lỗi ${response.code()}")
+        if (!response.isSuccessful) throw parseApiException(response.code(), response.errorBody()?.string())
         invalidateCacheForResource(resource)
     }
+
+    suspend fun putObject(resource: String, id: String, value: Any?) = withContext(Dispatchers.IO) {
+        val response = api.put(resource, id, gson.toJsonTree(value).asJsonObject)
+        if (!response.isSuccessful) throw parseApiException(response.code(), response.errorBody()?.string())
+        invalidateCacheForResource(resource)
+    }
+
+    suspend fun <T> getSingleTyped(resource: String, filters: Map<String, String>, itemClass: Class<T>): T {
+        return withContext(Dispatchers.IO) {
+            val response = api.list(resource, filters)
+            if (!response.isSuccessful) throw parseApiException(response.code(), response.errorBody()?.string())
+            val body = response.body() ?: throw FoodHubApiException(500, "EMPTY_RESPONSE", "Máy chủ không trả về dữ liệu.")
+            val value = body.get("data")?.takeIf { !it.isJsonNull } ?: body
+            gson.fromJson(value, itemClass)
+        }
+    }
+
+    suspend fun <T> postTyped(resource: String, value: Any?, itemClass: Class<T>): T {
+        return withContext(Dispatchers.IO) {
+            val payload = value?.let { gson.toJsonTree(it).asJsonObject } ?: JsonObject()
+            val response = api.create(resource, payload)
+            if (!response.isSuccessful) throw parseApiException(response.code(), response.errorBody()?.string())
+            invalidateCacheForResource(resource)
+            val body = response.body() ?: throw FoodHubApiException(500, "EMPTY_RESPONSE", "Máy chủ không trả về dữ liệu.")
+            val dataElem = body.get("data")?.takeIf { !it.isJsonNull } ?: body
+            gson.fromJson(dataElem, itemClass)
+        }
+    }
+
+    suspend fun <T> patchTyped(resource: String, id: String, value: Any?, itemClass: Class<T>): T {
+        return withContext(Dispatchers.IO) {
+            val payload = value?.let { gson.toJsonTree(it).asJsonObject } ?: JsonObject()
+            val response = api.update(resource, id, payload)
+            if (!response.isSuccessful) throw parseApiException(response.code(), response.errorBody()?.string())
+            invalidateCacheForResource(resource)
+            val body = response.body() ?: throw FoodHubApiException(500, "EMPTY_RESPONSE", "Máy chủ không trả về dữ liệu.")
+            val dataElem = body.get("data")?.takeIf { !it.isJsonNull } ?: body
+            gson.fromJson(dataElem, itemClass)
+        }
+    }
+
+    suspend inline fun <reified T> getSingle(resource: String, filters: Map<String, String> = emptyMap()): T =
+        getSingleTyped(resource, filters, T::class.java)
+
+    suspend inline fun <reified T> post(resource: String, value: Any? = emptyMap<String, Any>()): T =
+        postTyped(resource, value, T::class.java)
+
+    suspend inline fun <reified T> patch(resource: String, id: String, value: Any?): T =
+        patchTyped(resource, id, value, T::class.java)
 
     suspend inline fun <reified T> list(resource: String, filters: Map<String, String> = emptyMap()): List<T> =
         listTyped(resource, T::class.java, filters)
@@ -197,9 +332,9 @@ object FoodHubClient {
     suspend inline fun <reified T> update(resource: String, id: String, value: T) =
         updateObject(resource, id, value)
 
-    suspend fun delete(resource: String, id: String) {
+    suspend fun delete(resource: String, id: String) = withContext(Dispatchers.IO) {
         val response = api.delete(resource, id)
-        if (!response.isSuccessful) error(response.errorBody()?.string() ?: "API lỗi ${response.code()}")
+        if (!response.isSuccessful) throw parseApiException(response.code(), response.errorBody()?.string())
         invalidateCacheForResource(resource)
     }
 }

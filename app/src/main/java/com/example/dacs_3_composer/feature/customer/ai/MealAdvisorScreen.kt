@@ -1,7 +1,16 @@
 package com.example.dacs_3_composer.feature.customer.ai
 
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,13 +25,20 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -40,11 +57,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.dacs_3_composer.core.model.Dish
+import com.example.dacs_3_composer.core.ui.FoodHubAiRobotLogo
+import com.example.dacs_3_composer.data.remote.ImageUploadService
 import com.example.dacs_3_composer.data.repository.*
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -79,7 +100,74 @@ fun MealAdvisorScreen(
     val last = turns.lastOrNull()
     val busy = last != null && last.answer == null && last.error == null
     val list = rememberLazyListState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showBudget by rememberSaveable { mutableStateOf(false) }
+    var showImageSourceDialog by remember { mutableStateOf(false) }
+    var pendingImageUrl by remember { mutableStateOf<String?>(null) }
+    var uploadingImage by remember { mutableStateOf(false) }
+    var fullscreenImageUrl by remember { mutableStateOf<String?>(null) }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                uploadingImage = true
+                runCatching { ImageUploadService.uploadImage(context, uri, folder = "ai_food_queries") }
+                    .onSuccess { uploaded -> pendingImageUrl = uploaded }
+                    .onFailure { Toast.makeText(context, "Chưa tải được ảnh món ăn: ${it.message}", Toast.LENGTH_LONG).show() }
+                uploadingImage = false
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bmp: Bitmap? ->
+        if (bmp != null) {
+            scope.launch {
+                uploadingImage = true
+                runCatching { ImageUploadService.uploadBitmap(context, bmp, folder = "ai_food_queries") }
+                    .onSuccess { uploaded -> pendingImageUrl = uploaded }
+                    .onFailure { Toast.makeText(context, "Chưa tải được ảnh chụp: ${it.message}", Toast.LENGTH_LONG).show() }
+                uploadingImage = false
+            }
+        }
+    }
+
+    // 3.1 Vietnamese Voice Ordering Launcher (native Android RecognizerIntent -> AI Ordering Agent)
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                viewModel.setMessage(spoken)
+                viewModel.send(spoken)
+            }
+        }
+    }
+
+    fun launchVietnameseVoiceOrder() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
+            putExtra(
+                RecognizerIntent.EXTRA_PROMPT,
+                if (staff) "Nói câu hỏi vận hành FoodHub..." else "Nói món cần đặt (VD: Đặt 1 phần bún bò dưới 50k)..."
+            )
+        }
+        runCatching { voiceLauncher.launch(intent) }
+            .onFailure {
+                Toast.makeText(context, "Thiết bị hiện chưa cài dịch vụ nhận diện giọng nói tiếng Việt.", Toast.LENGTH_LONG).show()
+            }
+    }
 
     LaunchedEffect(turns.size, busy) {
         if (turns.isNotEmpty()) list.animateScrollToItem(turns.size)
@@ -88,18 +176,34 @@ fun MealAdvisorScreen(
     Scaffold(
         containerColor = Paper,
         contentColor = Ink,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Quay lại") } },
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.size(38.dp).background(Blue, CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Forum, null, tint = Color.White, modifier = Modifier.size(21.dp))
+                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier
+                                    .size(38.dp)
+                                    .background(Blue, RoundedCornerShape(topStart = 19.dp, topEnd = 19.dp, bottomStart = 19.dp, bottomEnd = 6.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                FoodHubAiRobotLogo(modifier = Modifier.size(26.dp))
+                            }
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(10.dp)
+                                    .background(Color.White, CircleShape)
+                                    .padding(1.5.dp)
+                                    .background(Color(0xFF2ECC71), CircleShape)
+                            )
                         }
                         Column {
                             Text("FoodHub AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
-                                text = if (staff) "Hỗ trợ vận hành" else "Tư vấn & đặt món qua trò chuyện",
+                                text = if (staff) "Trợ lý hỗ trợ vận hành" else "Tư vấn món, đặt đơn & hỗ trợ 24/7",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Secondary
                             )
@@ -113,9 +217,150 @@ fun MealAdvisorScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White, titleContentColor = Ink, navigationIconContentColor = Ink)
             )
+        },
+        bottomBar = {
+            Surface(
+                color = Color.White,
+                shadowElevation = 6.dp,
+                tonalElevation = 2.dp
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    budget.toLongOrNull()?.let { amount ->
+                        TextButton(
+                            onClick = { showBudget = true },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("Tối đa ${money(amount)} · ${if (delivery) "gồm phí giao" else "tiền món"}")
+                        }
+                    }
+                    if (uploadingImage || !pendingImageUrl.isNullOrBlank()) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            color = SoftBlue,
+                            border = BorderStroke(1.dp, Blue.copy(alpha = 0.22f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (uploadingImage) {
+                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = Blue)
+                                    Text(
+                                        text = "Đang tải ảnh món ăn lên để AI nhận diện…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Ink,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    AsyncImage(
+                                        model = pendingImageUrl,
+                                        contentDescription = "Ảnh món ăn đã chọn",
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { fullscreenImageUrl = pendingImageUrl },
+                                        contentScale = ContentScale.Crop
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Đã đính kèm ảnh món ăn",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Blue
+                                        )
+                                        Text(
+                                            text = "Bấm Gửi ngay hoặc thêm ghi chú (VD: dưới 50k, không cay)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Secondary,
+                                            maxLines = 2
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { pendingImageUrl = null },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Bỏ ảnh", tint = Secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!staff) {
+                            FilledTonalIconButton(
+                                onClick = { showImageSourceDialog = true },
+                                enabled = !busy && !uploadingImage,
+                                modifier = Modifier.size(48.dp).testTag("meal_image_input_btn"),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = SoftBlue,
+                                    contentColor = Blue
+                                )
+                            ) {
+                                Icon(Icons.Filled.AddPhotoAlternate, contentDescription = "Gửi ảnh món ăn để AI tìm món tương đồng")
+                            }
+                        }
+                        FilledTonalIconButton(
+                            onClick = { launchVietnameseVoiceOrder() },
+                            enabled = !busy && !uploadingImage,
+                            modifier = Modifier.size(48.dp).testTag("meal_voice_input_btn"),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = SoftBlue,
+                                contentColor = Blue
+                            )
+                        ) {
+                            Icon(Icons.Filled.Mic, contentDescription = "Đặt món bằng giọng nói tiếng Việt")
+                        }
+                        OutlinedTextField(
+                            value = message, onValueChange = viewModel::setMessage,
+                            placeholder = {
+                                Text(
+                                    text = when {
+                                        staff -> "Nhắn hoặc nói cho FoodHub AI…"
+                                        !pendingImageUrl.isNullOrBlank() -> "Thêm ghi chú cho ảnh (tùy chọn)…"
+                                        else -> "Nhắn, gửi ảnh hoặc nói món cần tìm…"
+                                    },
+                                    color = Secondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.weight(1f).testTag("meal_chat_input"), maxLines = 3,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Ink, unfocusedTextColor = Ink,
+                                unfocusedContainerColor = Paper, focusedContainerColor = Paper,
+                                unfocusedBorderColor = Color.Transparent, focusedBorderColor = Blue
+                            )
+                        )
+                        val canSend = (message.isNotBlank() || !pendingImageUrl.isNullOrBlank()) && !busy && !uploadingImage
+                        FilledIconButton(
+                            onClick = {
+                                val imgToSend = pendingImageUrl
+                                pendingImageUrl = null
+                                viewModel.send(message, imgToSend)
+                            },
+                            enabled = canSend,
+                            modifier = Modifier.size(48.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Blue, contentColor = Color.White)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Send, "Gửi tin nhắn")
+                        }
+                    }
+                }
+            }
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("meal_advisor_content"),
                 state = list,
@@ -132,10 +377,25 @@ fun MealAdvisorScreen(
                             val starterPrompts = if (staff) {
                                 listOf("Trợ giúp", "Báo cáo", "Báo sự cố")
                             } else {
-                                listOf("Đặt giúp mình 1 phần cơm tấm", "Đặt lại y hệt đơn hôm qua", "Xem thực đơn", "Gợi ý một khẩu phần ăn trưa")
+                                listOf("Đặt giúp mình 1 phần cơm tấm", "Xem thực đơn", "Đơn vừa đặt", "Gợi ý một khẩu phần ăn trưa", "Có mã giảm giá nào không")
                             }
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (!staff) {
+                                    AssistChip(
+                                        onClick = { showImageSourceDialog = true },
+                                        enabled = !busy && !uploadingImage,
+                                        modifier = Modifier.testTag("ai_visual_search_chip"),
+                                        leadingIcon = { Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = Blue, modifier = Modifier.size(16.dp)) },
+                                        label = { Text("Tìm món bằng ảnh", color = Blue, fontWeight = FontWeight.SemiBold) },
+                                        colors = AssistChipDefaults.assistChipColors(containerColor = SoftBlue)
+                                    )
+                                    AssistChip(
+                                        onClick = { launchVietnameseVoiceOrder() },
+                                        enabled = !busy,
+                                        leadingIcon = { Icon(Icons.Filled.Mic, contentDescription = null, tint = Blue, modifier = Modifier.size(16.dp)) },
+                                        label = { Text("Đặt bằng giọng nói", color = Blue, fontWeight = FontWeight.SemiBold) },
+                                        colors = AssistChipDefaults.assistChipColors(containerColor = SoftBlue)
+                                    )
                                     AssistChip(
                                         onClick = { viewModel.reorderLastOrder() },
                                         enabled = !busy,
@@ -156,19 +416,31 @@ fun MealAdvisorScreen(
                 itemsIndexed(turns, key = { index, _ -> index }) { index, turn ->
                     val isLatestTurn = index == turns.lastIndex
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.align(Alignment.End)) { Bubble(turn.question, user = true) }
+                        Box(Modifier.align(Alignment.End)) {
+                            Bubble(
+                                text = turn.question,
+                                user = true,
+                                imageUrl = turn.imageUrl,
+                                onImageClick = { url -> fullscreenImageUrl = url }
+                            )
+                        }
                         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             val answer = turn.answer
                             when {
                                 answer != null -> {
                                     Bubble(answer.message)
                                     val sourceBadge = when (answer.source) {
+                                        "vision_ai" -> "Qwen Vision AI · Nhận diện & đối chiếu món ăn FoodHub"
                                         "ordering_agent" -> "Trợ lý Đặt món FoodHub · Báo giá xác thực"
                                         "groq", "cache" -> "GPT-OSS 120B · Thực đơn FoodHub"
                                         "support" -> "Hỗ trợ FoodHub"
                                         else -> "Thực đơn FoodHub"
                                     }
                                     Text(sourceBadge, style = MaterialTheme.typography.labelSmall, color = Secondary)
+
+                                    if (answer.visionAnalysis != null && answer.visionAnalysis.isFood) {
+                                        VisionAnalysisCard(analysis = answer.visionAnalysis)
+                                    }
 
                                     answer.recommendations.forEach { rec ->
                                         DishCard(
@@ -255,45 +527,172 @@ fun MealAdvisorScreen(
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                budget.toLongOrNull()?.let { amount ->
-                    TextButton(onClick = { showBudget = true }) {
-                        Text("Tối đa ${money(amount)} · ${if (delivery) "gồm phí giao" else "tiền món"}")
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = message, onValueChange = viewModel::setMessage,
-                        placeholder = { Text(if (staff) "Nhắn cho FoodHub AI…" else "Nhắn tìm món hoặc đặt đơn (vd: Đặt 2 ly trà sữa)…", color = Secondary) },
-                        modifier = Modifier.weight(1f).testTag("meal_chat_input"), maxLines = 3,
-                        shape = RoundedCornerShape(18.dp),
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink, unfocusedTextColor = Ink,
-                            unfocusedContainerColor = Paper, focusedContainerColor = Paper,
-                            unfocusedBorderColor = Color.Transparent, focusedBorderColor = Blue)
-                    )
-                    FilledIconButton(onClick = { viewModel.send() }, enabled = message.isNotBlank() && !busy,
-                        modifier = Modifier.size(48.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Blue, contentColor = Color.White)) {
-                        Icon(Icons.AutoMirrored.Filled.Send, "Gửi tin nhắn")
-                    }
-                }
-            }
         }
     }
     if (showBudget) BudgetDialog(budget, delivery, onClose = { showBudget = false }) { value, include ->
         viewModel.setBudget(value, include)
         showBudget = false
     }
+    if (showImageSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showImageSourceDialog = false },
+            title = { Text("Gửi ảnh món ăn cho AI", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "FoodHub AI sẽ quan sát món trong ảnh, nhận diện nguyên liệu và tìm các món ăn tương đồng đang mở bán.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Secondary
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            showImageSourceDialog = false
+                            galleryLauncher.launch("image/*")
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = SoftBlue, contentColor = Blue)
+                    ) {
+                        Icon(Icons.Filled.Image, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Chọn ảnh từ thư viện", fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showImageSourceDialog = false
+                            cameraLauncher.launch(null)
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Blue.copy(alpha = 0.4f))
+                    ) {
+                        Icon(Icons.Filled.CameraAlt, contentDescription = null, tint = Blue)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Chụp ảnh món ăn ngay", color = Blue, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showImageSourceDialog = false }) { Text("Đóng") }
+            }
+        )
+    }
+    fullscreenImageUrl?.let { imgUrl ->
+        Dialog(onDismissRequest = { fullscreenImageUrl = null }) {
+            Surface(shape = RoundedCornerShape(16.dp), color = Color.Black) {
+                Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
+                    AsyncImage(
+                        model = imgUrl,
+                        contentDescription = "Xem ảnh phóng to",
+                        modifier = Modifier.fillMaxSize().clickable { fullscreenImageUrl = null },
+                        contentScale = ContentScale.Fit
+                    )
+                    IconButton(
+                        onClick = { fullscreenImageUrl = null },
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Đóng ảnh", tint = Color.White)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
-private fun Bubble(text: String, user: Boolean = false) {
+private fun Bubble(
+    text: String,
+    user: Boolean = false,
+    imageUrl: String? = null,
+    onImageClick: (String) -> Unit = {}
+) {
     BoxWithConstraints {
         Surface(
             modifier = Modifier.widthIn(max = (maxWidth * if (user) .82f else .94f).coerceAtMost(500.dp)),
             color = if (user) Blue else Color.White,
             contentColor = if (user) Color.White else Ink,
             shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = if (user) 18.dp else 4.dp, bottomEnd = if (user) 4.dp else 18.dp)
-        ) { Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge) }
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!imageUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = imageUrl,
+                        contentDescription = "Ảnh món ăn đã gửi",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 140.dp, max = 220.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onImageClick(imageUrl) },
+                        contentScale = ContentScale.Crop
+                    )
+                }
+                if (text.isNotBlank()) {
+                    Text(text, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisionAnalysisCard(analysis: AiVisionAnalysis) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = SoftBlue,
+        border = BorderStroke(1.dp, Blue.copy(alpha = 0.22f))
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Blue, modifier = Modifier.size(16.dp))
+                Text(
+                    text = "AI nhận diện: ${analysis.dishName}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Blue,
+                    modifier = Modifier.weight(1f)
+                )
+                if (analysis.category.isNotBlank()) {
+                    Surface(color = Color.White, shape = RoundedCornerShape(8.dp)) {
+                        Text(
+                            text = analysis.category,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Blue,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+            if (analysis.ingredients.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    analysis.ingredients.take(6).forEach { ing ->
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, Blue.copy(alpha = 0.16f))
+                        ) {
+                            Text(
+                                text = ing,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Ink,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -330,11 +729,30 @@ private fun DishCard(
                     contentScale = ContentScale.Crop
                 )
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                item.matchScore?.let { score ->
+                    val isExact = item.matchTier == "exact" || score >= 82
+                    Surface(
+                        color = if (isExact) SoftGreen else SoftBlue,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = if (isExact) "Tương đồng cao ($score/100)" else "Gợi ý tương đồng ($score/100)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isExact) SuccessGreen else Blue,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
                 Text(item.dish.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(item.restaurantName, style = MaterialTheme.typography.bodySmall, color = Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(money(item.dish.price), color = Blue, fontWeight = FontWeight.Bold)
-                if (fee > 0) Text("${money(item.estimatedTotal)} gồm phí giao", style = MaterialTheme.typography.bodySmall, color = Secondary)
+                if (item.matchScore != null && item.reason.isNotBlank()) {
+                    Text(item.reason, style = MaterialTheme.typography.bodySmall, color = Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else if (fee > 0) {
+                    Text("${money(item.estimatedTotal)} gồm phí giao", style = MaterialTheme.typography.bodySmall, color = Secondary)
+                }
             }
             if (showQuickOrder && item.dish.id.isNotBlank()) {
                 FilledTonalButton(
@@ -703,6 +1121,12 @@ private fun CheckoutSummaryCard(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PriceLine("Tạm tính tiền món", money(quote.subtotal))
                 PriceLine("Phí vận chuyển", money(quote.deliveryFee))
+                if (quote.serviceFee > 0) {
+                    PriceLine("Phí dịch vụ nền tảng", money(quote.serviceFee))
+                }
+                if (quote.tax > 0) {
+                    PriceLine("Thuế GTGT", money(quote.tax))
+                }
                 if (quote.discount > 0) {
                     PriceLine(
                         label = "Ưu đãi voucher" + (quote.appliedVoucher?.code?.let { " ($it)" } ?: ""),

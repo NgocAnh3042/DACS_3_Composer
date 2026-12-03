@@ -3,6 +3,7 @@ declare(strict_types=1);
 if(!isset($pdo,$uid,$config,$base)){http_response_code(404);exit;}
 require_once __DIR__.'/MealAdvisor.php';
 require_once __DIR__.'/FoodHubSupport.php';
+require_once __DIR__.'/FoodVisionMatcher.php';
 $started=microtime(true);$providerMs=0.0;$memoryMs=0.0;$lock=null;$memoryLock=null;$lastUsage=null;$handoffCreated=false;$providerProblem=false;
 try{
     $me=account($pdo,$uid);
@@ -68,6 +69,16 @@ try{
             $chatSummary=$updated['summary'];
             ConversationContext::saveSession($memoryFile,$sessions,$chatId,$updated['history'],$chatSummary,time());
         }
+        $branchName = match ((string)($data['source'] ?? 'unknown')) {
+            'vision_ai' => 'vision',
+            'ordering_agent' => 'ordering',
+            'support' => ($data['kind'] ?? '') === 'out_of_scope' ? 'out_of_scope' : 'support',
+            'groq', 'cache' => ($data['kind'] ?? '') === 'support' ? 'support_llm' : 'meal_advisor',
+            default => 'meal_filter',
+        };
+        $activeModel = $branchName === 'vision'
+            ? FoodVisionMatcher::VISION_MODEL
+            : ($providerMs > 0 ? MealAdvisor::GROQ_MODEL : 'none');
         AiQualityMonitor::recordMetric($metricsFile,[
             'latencyMs'=>$elapsed,
             'providerMs'=>$providerMs,
@@ -75,15 +86,34 @@ try{
             'completionTokens'=>$lastUsage['completionTokens']??0,
             'totalTokens'=>$lastUsage['totalTokens']??0,
             'source'=>$data['source']??'unknown',
+            'branch'=>$branchName,
+            'model'=>$activeModel,
+            'fewShotEnabled'=>class_exists('DynamicFewShotRetriever') && DynamicFewShotRetriever::isEnabled($config ?? null),
+            'fewShotCount'=>(int)($data['_fewShotCount']??0),
+            'retrievalHit'=>!empty($data['recommendations']) || !empty($data['orderQuote']) || !empty($data['orderDraft']),
+            'fallbackReason'=>$data['_fallbackReason']??null,
+            'providerCalls'=>$providerMs>0?1:0,
+            'toolCalls'=>$branchName==='ordering'?1:0,
+            'taskOutcome'=>$providerProblem?'fallback':(in_array((string)($data['kind']??''),['clarify','ordering_clarify','ordering_selection'],true)?'clarification':'completed'),
             'providerError'=>$providerProblem,
             'handoff'=>$handoffCreated || str_contains((string)($data['message']??''),'Đã chuyển phiếu #'),
             'promptVersion'=>FoodHubSystemPrompt::PROMPT_VERSION,
         ]);
+        unset($data['_fewShotCount'], $data['_fallbackReason']);
         header('Server-Timing: meal;dur='.$elapsed.', memory;dur='.$memoryMs.', provider;dur='.$providerMs);
         if (is_resource($memoryLock)) { flock($memoryLock,LOCK_UN); fclose($memoryLock); $memoryLock=null; }
         out($status,$body);
     };
     $fee=max(0,(float)($config['delivery_fee']??15000));
+
+    // Multimodal Vision Food Search: khách gửi ảnh món ăn để AI nhận diện & gợi ý món tương đồng trên FoodHub
+    if (!empty($input['imageUrl'])) {
+        MealAdvisor::takeQuota(foodhubCacheFile('meal-quota-'.hash('sha256',$uid).'.json'),time());
+        $t0=microtime(true);
+        $visionData=FoodVisionMatcher::analyzeAndMatch($pdo,$config,$base,$input,$fee);
+        $providerMs+=round((microtime(true)-$t0)*1000,1);
+        $respond(200,['data'=>$visionData]);
+    }
 
     // Conversational Food Ordering Agent (Draft + Voucher Optimization + ETA + Secure Quote Confirmation)
     $activeOrderDraft=null;
@@ -138,6 +168,16 @@ try{
     $scopedStores=array_values(array_filter($storeId!==null?$mentions:$stores,static fn($s)=>(int)$s['dishes']>0));
     $categories=MenuKnowledge::categories($pdo,$ceiling,$storeId);
     $matchedCats=MenuKnowledge::matchedCategories($intentInput['message'],$categories);
+    if (!$personal && !$intent['unsupported'] && !$mentions && !$matchedCats
+        && MenuKnowledge::browse($input['message'],$stores)===null
+        && !MenuKnowledge::wantsMeal($intentInput['message'])
+        && !MenuKnowledge::hasFoodOrMenuSignal($input['message'],$stores,$categories,$input['history'])) {
+        $pronoun=ConversationContext::detectPronoun($input['message'],$input['history'],$chatSummary);
+        $oosMsg=FoodHubKnowledgeBase::friendlyOutOfScopeReply($me['role'],$pronoun,'general');
+        $respond(200,['data'=>['message'=>$oosMsg,'preferences'=>'','budget'=>$input['budget'],
+            'budgetScope'=>$input['budgetScope'],'deliveryFee'=>$fee,'catalogLimited'=>false,'recommendations'=>[],
+            'source'=>'support','kind'=>'out_of_scope','hasMore'=>false]]);
+    }
     $summary=['dishes'=>array_sum(array_column($scopedStores,'dishes')),'restaurants'=>count($scopedStores),
         'stores'=>array_slice($scopedStores,0,40),'categories'=>array_slice($categories,0,30)];
     $browse=MenuKnowledge::browse($input['message'],$stores);
@@ -278,7 +318,7 @@ try{
             }
         }
     }
-    if ($intent['unsupported']) $message='Mình có thể tra món, so sánh quán và ghép một bữa ăn cho một người. Với yêu cầu về dị ứng hoặc sức khỏe, bạn hãy xác nhận trực tiếp với quán.';
+    if ($intent['unsupported']) $message='Dạ yêu cầu này hiện nằm ngoài phạm vi cho phép tự động của FoodHub AI rồi ạ 😊 Với tư vấn bệnh lý/dinh dưỡng chuyên biệt, kiểm chứng dị ứng hoặc đặt tiệc nhiều khẩu phần, mình vui lòng trao đổi trực tiếp với nhà hàng để đảm bảo an toàn nhất nha. Nếu mình muốn tìm món lẻ hoặc ghép combo cho 1 người trong ngân sách thì cứ nhắn em nhé!';
     elseif ($page!==null && ($recommendations||$browse==='next')) {
         $message=$recommendations?'Trang này có '.count($recommendations).' món đang bán.':'Bạn đã đến cuối thực đơn trong phạm vi đang xem.';
         if ($page['hasMore']) $message.=' Nhắn “xem tiếp menu” để xem trang sau.';

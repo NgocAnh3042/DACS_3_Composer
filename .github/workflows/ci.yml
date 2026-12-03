@@ -1,0 +1,76 @@
+name: FoodHub CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: foodhub-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-php-tests:
+    name: Backend PHP Lint & Domain Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_sqlite, mbstring, json
+          coverage: none
+
+      - name: PHP syntax lint (backenddd/)
+        run: |
+          find backenddd -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Run PHP domain & API test suites
+        run: |
+          php backenddd/tests/foodhub_customer_experience_test.php
+          php backenddd/tests/foodhub_restaurant_operations_test.php
+          php backenddd/tests/foodhub_lifecycle_acceptance_test.php
+          php backenddd/tests/foodhub_finance_and_dish_review_test.php
+          php backenddd/tests/foodhub_phase1_features_test.php
+          php backenddd/tests/foodhub_phase2_features_test.php
+          php backenddd/tests/foodhub_vision_ai_test.php
+          php backenddd/tests/foodhub_ai_optimization_test.php
+
+  android-build-and-test:
+    name: Android Unit Tests & Debug/Release R8 Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run unit tests and assemble Debug + R8 Release APKs
+        run: |
+          # Keep Kotlin and R8 within the runner memory budget.
+          ./gradlew testAlwaysdataDebugUnitTest testLocalDebugUnitTest assembleAlwaysdataDebug assembleAlwaysdataRelease \
+            --no-daemon --max-workers=2 \
+            -Dorg.gradle.jvmargs='-Xmx3g -Dfile.encoding=UTF-8' \
+            -Pkotlin.daemon.jvmargs=-Xmx4g
+
+      - name: Upload JUnit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-unit-test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore

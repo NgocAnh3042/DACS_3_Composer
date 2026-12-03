@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.viewModelScope
 import com.example.dacs_3_composer.core.model.Dish
+import com.example.dacs_3_composer.core.model.Promotion
 import com.example.dacs_3_composer.core.model.RestaurantDetail
 import com.example.dacs_3_composer.data.remote.FoodHubClient
 import com.example.dacs_3_composer.data.repository.PersonalizedRecommendationsResult
@@ -32,6 +33,7 @@ data class HomeUiState(
     val deliciousDishes: List<Dish> = emptyList(),
     val personalizedDishIds: Set<String> = emptySet(),
     val isPersonalizedFeed: Boolean = false,
+    val activeVouchers: List<Promotion> = emptyList(),
     val categories: List<HomeViewModel.HomeCategory> = emptyList(),
     val selectedCategory: String? = null,
     val userName: String = "Khách",
@@ -70,17 +72,27 @@ class HomeViewModel @Inject constructor(
     }
 
     fun loadHome() {
-        RecommendationRefreshBus.consumeDirty()
-        fetchDeliciousDishes(force = true)
-        fetchAllRestaurants()
+        val recDirty = RecommendationRefreshBus.consumeDirty()
+        fetchDeliciousDishes(force = recDirty || !loadedDishes)
+        fetchAllRestaurants(force = false)
         viewModelScope.launch {
             coroutineScope {
                 awaitAll(
                     async { fetchHomeUserData() },
-                    async { fetchHomeAddress() }
+                    async { fetchHomeAddress() },
+                    async { fetchActiveVouchers() }
                 )
             }
         }
+    }
+
+    private suspend fun fetchActiveVouchers() {
+        if (firebaseAuth.currentUser == null) return
+        runCatching { FoodHubClient.list<Promotion>("promotions") }
+            .onSuccess { list ->
+                val usable = list.filter { it.status.equals("active", ignoreCase = true) && (it.usageLimit <= 0 || it.usageCount < it.usageLimit) }
+                _uiState.value = _uiState.value.copy(activeVouchers = usable)
+            }
     }
 
     // --- QUẢN LÝ THÔNG TIN NGƯỜI DÙNG ---
@@ -128,7 +140,8 @@ class HomeViewModel @Inject constructor(
 
     fun refreshAll() {
         fetchDeliciousDishes(force = true)
-        fetchAllRestaurants()
+        fetchAllRestaurants(force = true)
+        viewModelScope.launch { fetchActiveVouchers() }
     }
 
     fun findDishById(dishId: String): Dish? {
@@ -157,7 +170,7 @@ class HomeViewModel @Inject constructor(
                         .getOrNull()
                 }
             try {
-                StaleListRepository.observe("dishes", Dish::class.java).collect { snapshot ->
+                StaleListRepository.observe("dishes", Dish::class.java, forceRefresh = force).collect { snapshot ->
                     val fetchedDishes = snapshot.items
                     if (fetchedDishes.isNotEmpty() || snapshot.updatedAt != null) {
                         allRawDishes = fetchedDishes
@@ -203,12 +216,12 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun fetchAllRestaurants() {
+    private fun fetchAllRestaurants(force: Boolean = false) {
         if (storesJob?.isActive == true) return
-        _uiState.value = _uiState.value.copy(isLoading = true)
+        _uiState.value = _uiState.value.copy(isLoading = _uiState.value.restaurantsList.isEmpty())
         storesJob = viewModelScope.launch {
             try {
-                StaleListRepository.observe("stores", RestaurantDetail::class.java).collect { snapshot ->
+                StaleListRepository.observe("stores", RestaurantDetail::class.java, forceRefresh = force).collect { snapshot ->
                     if (snapshot.items.isNotEmpty() || snapshot.updatedAt != null) {
                         _uiState.value = _uiState.value.copy(restaurantsList = snapshot.items, restaurantsFailed = snapshot.refreshError)
                     } else if (snapshot.refreshError) {

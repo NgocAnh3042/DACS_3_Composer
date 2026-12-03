@@ -396,6 +396,27 @@ final class MenuKnowledge {
 
     public static function money(float $value): string { return number_format($value,0,',','.').'đ'; }
 
+    /** Determine whether a message has any food, drink, menu, store, taste, budget, or prior-dish signal. */
+    public static function hasFoodOrMenuSignal(string $message,array $stores=[],array $categories=[],array $history=[]): bool {
+        if (!empty($history)) {
+            $last=end($history);
+            if (!empty($last['dishIds']) || !empty($last['menuCursor']) || self::wantsMeal((string)($last['question']??''))) return true;
+        }
+        $expanded=class_exists('FoodHubKnowledgeBase')?FoodHubKnowledgeBase::expandVietnamese($message):$message;
+        $q=self::text($expanded);
+        if ($q==='') return false;
+        if (class_exists('FoodHubKnowledgeBase') && FoodHubKnowledgeBase::isMealMoodContext($message)) return true;
+        if ($stores && self::mentionedStores($message,$stores)) return true;
+        if ($categories && self::matchedCategories($message,$categories)) return true;
+        if (preg_match('/\b\d+(?:[.,]\d+)*\s*(?:k|nghin|ngan|trieu|tr|d|dong|vnd)\b/u',$expanded)) return true;
+        $lower=mb_strtolower($message,'UTF-8');
+        if (preg_match('/(?<!\p{L})(?:bò|cá|gà|mì|mỳ|phở|bún|cơm|lẩu|ốc|hàu|xôi|chè)(?!\p{L})/u',$lower)) return true;
+        return (bool)preg_match(
+            '/\b(mon|an|uong|do an|thuc an|do uong|thuc uong|mon nuoc|nuoc (?:uong|ngot|ep|mat|cham|mam|dung|leo|sam|mia|dua|cam|chanh|suoi|loc|co ga|giai khat)|chai nuoc|ly nuoc|menu|thuc don|quan|nha hang|cua hang|goi y|de xuat|tu van mon|combo|set an|suat an|khau phan|phan an|bua sang|bua trua|bua chieu|bua toi|an sang|an trua|an chieu|an toi|an khuya|com|pho|bun|mien|hu tieu|banh|chao|xoi|lau|do nuong|mon nuong|ga ran|dui ga|thit bo|bun bo|pho bo|lau bo|heo|suon|vit|mon ca|ca vien|ca kho|tom|cua bien|sup cua|muc|hai san|trung|rau|nam|dau hu|mon chay|do chay|an chay|pizza|burger|sushi|ramen|udon|tokbokki|kimbap|bibimbap|mochi|kem|mon che|an che|sinh to|tra sua|tra dao|ca phe|coca|pepsi|7up|salad|goi cuon|nem|chuoi|flan|sundae|tiramisu|cay|ngot|chua|man|beo|thanh dam|thanh mat|nong hoi|mat lanh|gion|re nhat|tiet kiem|gia bao nhieu|so sanh mon|mo ta mon|thanh phan|dinh duong|protein|it muoi)\b/u',
+            $q
+        );
+    }
+
     /** Store-level answers are calculated from SQL aggregates over all eligible dishes. */
     public static function storeComparison(string $question,array $stores): ?string {
         $question=trim(preg_replace('/^(?:cho (?:toi|minh) (?:biet )?|ban co the |giup minh )/','',$question));

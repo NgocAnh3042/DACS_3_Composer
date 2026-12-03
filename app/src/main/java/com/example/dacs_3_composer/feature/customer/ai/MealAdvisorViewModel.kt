@@ -24,19 +24,21 @@ data class MealTurn(
     val includeDelivery: Boolean,
     val answer: MealAdvice? = null,
     val error: String? = null,
-    val action: OrderingAction? = null
+    val action: OrderingAction? = null,
+    val imageUrl: String? = null
 )
 
 class MealAdvisorViewModel(
     private val savedState: SavedStateHandle,
     private val ask: suspend (String, Long?, Boolean, List<MealChatContext>) -> MealAdvice,
-    private val actOnDraft: (suspend (String, OrderingAction, Long?, Boolean, List<MealChatContext>) -> MealAdvice)?
+    private val actOnDraft: (suspend (String, OrderingAction, Long?, Boolean, List<MealChatContext>) -> MealAdvice)?,
+    private val askWithImage: (suspend (String, String?, Long?, Boolean, List<MealChatContext>) -> MealAdvice)? = null
 ) : ViewModel() {
 
     constructor(
         savedState: SavedStateHandle,
         ask: suspend (String, Long?, Boolean, List<MealChatContext>) -> MealAdvice
-    ) : this(savedState, ask, null)
+    ) : this(savedState, ask, null, null)
 
     constructor(savedState: SavedStateHandle) : this(
         savedState = savedState,
@@ -46,8 +48,9 @@ class MealAdvisorViewModel(
 
     private constructor(savedState: SavedStateHandle, deps: MealAdvisorRepository, unused: Boolean) : this(
         savedState = savedState,
-        ask = deps::suggest,
-        actOnDraft = deps::act
+        ask = { msg, b, inc, hist -> deps.suggest(msg, b, inc, hist, null) },
+        actOnDraft = deps::act,
+        askWithImage = { msg, img, b, inc, hist -> deps.suggest(msg, b, inc, hist, img) }
     )
 
     val message = savedState.getStateFlow("chatDraft", "")
@@ -68,10 +71,18 @@ class MealAdvisorViewModel(
         savedState["includeDelivery"] = delivery
     }
 
-    fun send(text: String = message.value) {
-        val question = text.trim()
+    fun send(text: String = message.value, imageUrl: String? = null) {
+        val cleanImage = imageUrl?.trim()?.takeIf { it.isNotBlank() }
+        val question = text.trim().ifBlank {
+            if (cleanImage != null) "Tìm món ăn tương đồng với hình ảnh này" else ""
+        }
         if (question.isEmpty() || question.length > 500 || isPending()) return
-        val turn = MealTurn(question, budget.value.toLongOrNull(), includeDelivery.value)
+        val turn = MealTurn(
+            question = question,
+            budget = budget.value.toLongOrNull(),
+            includeDelivery = includeDelivery.value,
+            imageUrl = cleanImage
+        )
         setMessage("")
         submit(mutableTurns.value, turn)
     }
@@ -209,6 +220,8 @@ class MealAdvisorViewModel(
             val result = try {
                 val advice = if (turn.action != null && actOnDraft != null) {
                     actOnDraft.invoke(turn.question, turn.action, turn.budget, turn.includeDelivery, context)
+                } else if (!turn.imageUrl.isNullOrBlank() && askWithImage != null) {
+                    askWithImage.invoke(turn.question, turn.imageUrl, turn.budget, turn.includeDelivery, context)
                 } else {
                     ask(turn.question, turn.budget, turn.includeDelivery, context)
                 }

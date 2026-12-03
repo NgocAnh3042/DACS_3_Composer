@@ -11,13 +11,11 @@ import com.example.dacs_3_composer.data.repository.StaleListRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collect
 
 class UserStoreViewModel : ViewModel() {
     private val repository = MenuRepository()
     private val TAG = "UserStoreViewModel"
 
-    // 1. Tạo 2 cái túi thần kỳ (State) ban đầu trống rỗng để chứa dữ liệu thật
     var restaurantDetail = mutableStateOf<RestaurantDetail?>(null)
     var dishesList = mutableStateOf<List<DishItem>>(emptyList())
     var isLoading = mutableStateOf(false)
@@ -52,9 +50,25 @@ class UserStoreViewModel : ViewModel() {
                     launch {
                         repository.observeDishes(restaurantId).collect { snapshot ->
                             menuRefreshFailed.value = snapshot.refreshError
-                            dishesList.value = snapshot.items.filter { it.available }.map { dish ->
-                                DishItem(id = dish.id, name = dish.name, price = dish.price, description = dish.description, imageUrl = dish.imageUrl, category = dish.category)
-                            }
+                            dishesList.value = snapshot.items
+                                .filterNot { it.isHidden }
+                                .sortedByDescending { it.available }
+                                .map { dish ->
+                                    DishItem(
+                                        id = dish.id,
+                                        name = dish.name,
+                                        price = dish.price,
+                                        description = dish.description,
+                                        imageUrl = dish.imageUrl,
+                                        category = dish.category,
+                                        isAvailable = dish.available,
+                                        restaurantId = dish.restaurantId.ifBlank { restaurantId },
+                                        restaurantName = dish.restaurantName,
+                                        ratingAvg = dish.ratingAvg,
+                                        ratingCount = dish.ratingCount,
+                                        hasRequiredOptions = dish.hasRequiredOptions || dish.optionGroups.any { it.minSelect > 0 }
+                                    )
+                                }
                             isLoading.value = snapshot.refreshing && snapshot.updatedAt == null && snapshot.items.isEmpty() && restaurantDetail.value == null
                         }
                     }
@@ -63,9 +77,14 @@ class UserStoreViewModel : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Lỗi lấy món phía user: ${e.message}")
-            } finally { isLoading.value = false }
+            } finally {
+                isLoading.value = false
+            }
         }
     }
 
-    fun stopStoreDataObservation() { storeDataJob?.cancel(); storeDataJob = null }
+    fun stopStoreDataObservation() {
+        storeDataJob?.cancel()
+        storeDataJob = null
+    }
 }

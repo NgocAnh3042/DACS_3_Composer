@@ -118,14 +118,28 @@ class ChatViewModel(private val repository: ChatRepository) : ViewModel() {
         }
     }
 
-    fun sendImageMessage(conversationId: String, context: Context, uri: Uri) {
+    fun sendImageMessage(conversationId: String, context: Context, uri: Uri, caption: String = "") {
         viewModelScope.launch {
             try {
                 _isUploading.value = true
-                val url = ImageUploadService.uploadImage(context, uri)
-                sendMessage(conversationId, "", MessageType.IMAGE, url)
+                val url = ImageUploadService.uploadImage(context, uri, folder = "chat_images")
+                sendMessage(conversationId, caption.trim(), MessageType.IMAGE, url)
             } catch (e: Exception) {
-                _error.value = "Lỗi upload: ${e.message}"
+                _error.value = "Lỗi tải ảnh lên: ${e.message}"
+            } finally {
+                _isUploading.value = false
+            }
+        }
+    }
+
+    fun sendBitmapMessage(conversationId: String, context: Context, bitmap: android.graphics.Bitmap, caption: String = "") {
+        viewModelScope.launch {
+            try {
+                _isUploading.value = true
+                val url = ImageUploadService.uploadBitmap(context, bitmap, folder = "chat_images")
+                sendMessage(conversationId, caption.trim(), MessageType.IMAGE, url)
+            } catch (e: Exception) {
+                _error.value = "Lỗi tải ảnh chụp: ${e.message}"
             } finally {
                 _isUploading.value = false
             }

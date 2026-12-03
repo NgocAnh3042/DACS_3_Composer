@@ -9,7 +9,26 @@ data class MealRecommendation(
     val dish: Dish,
     val restaurantName: String,
     val reason: String,
-    val estimatedTotal: Double
+    val estimatedTotal: Double,
+    val matchScore: Int? = null,
+    val matchTier: String? = null
+)
+
+data class AiVisionAnalysis(
+    val isFood: Boolean = false,
+    val confidence: Double = 0.0,
+    val detectionConfidence: Double = 0.0,
+    val confidenceLevel: String = "medium",
+    val imageQuality: String = "clear",
+    val dishCount: Int = 1,
+    val detectedDishes: List<String> = emptyList(),
+    val dishName: String = "",
+    val dishFamily: String = "",
+    val category: String = "",
+    val ingredients: List<String> = emptyList(),
+    val flavorProfile: List<String> = emptyList(),
+    val visualSummary: String = "",
+    val safetyDisclaimer: String = ""
 )
 
 data class AiSelectedOption(
@@ -223,7 +242,8 @@ data class MealAdvice(
     val readyToConfirm: Boolean = false,
     val blockingReason: String? = null,
     val createdOrder: AiCreatedOrder? = null,
-    val storeConflict: AiStoreConflict? = null
+    val storeConflict: AiStoreConflict? = null,
+    val visionAnalysis: AiVisionAnalysis? = null
 )
 
 data class MenuCursor(val afterId: String, val storeId: String?, val ceiling: Double)
@@ -232,8 +252,14 @@ data class MealChatContext(val question: String, val dishIds: List<String>, val 
 class MealAdvisorRepository {
     val conversationId: String = java.util.UUID.randomUUID().toString()
 
-    suspend fun suggest(message: String, budget: Long?, includeDelivery: Boolean, history: List<MealChatContext>): MealAdvice {
-        return sendInternal(message, null, budget, includeDelivery, history)
+    suspend fun suggest(
+        message: String,
+        budget: Long?,
+        includeDelivery: Boolean,
+        history: List<MealChatContext>,
+        imageUrl: String? = null
+    ): MealAdvice {
+        return sendInternal(message, null, budget, includeDelivery, history, imageUrl)
     }
 
     suspend fun act(
@@ -243,7 +269,7 @@ class MealAdvisorRepository {
         includeDelivery: Boolean,
         history: List<MealChatContext>
     ): MealAdvice {
-        return sendInternal(displayMessage, action, budget, includeDelivery, history)
+        return sendInternal(displayMessage, action, budget, includeDelivery, history, null)
     }
 
     private suspend fun sendInternal(
@@ -251,7 +277,8 @@ class MealAdvisorRepository {
         orderingAction: OrderingAction?,
         budget: Long?,
         includeDelivery: Boolean,
-        history: List<MealChatContext>
+        history: List<MealChatContext>,
+        imageUrl: String?
     ): MealAdvice {
         val payload = com.google.gson.JsonObject().apply {
             addProperty("conversationId", conversationId)
@@ -259,6 +286,9 @@ class MealAdvisorRepository {
             addProperty("budget", budget ?: 10_000_000L)
             add("history", FoodHubClient.gson.toJsonTree(history))
             addProperty("budgetScope", if (includeDelivery) "total" else "food")
+            if (!imageUrl.isNullOrBlank()) {
+                addProperty("imageUrl", imageUrl)
+            }
             if (orderingAction != null) {
                 add("orderingAction", FoodHubClient.gson.toJsonTree(orderingAction))
             }
