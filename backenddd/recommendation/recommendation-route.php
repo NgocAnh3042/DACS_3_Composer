@@ -20,6 +20,15 @@ try {
 
     $sub = strtolower((string)($parts[1] ?? ''));
 
+    // /api/search/history/{id}
+    if ($resource === 'search' && $sub === 'history' && count($parts) === 3) {
+        if ($method === 'DELETE') {
+            $deleted = SearchHistoryService::deleteItem($pdo, $userId, (string)$parts[2], $historyFile, $cacheFile);
+            out(200, ['success' => true, 'deleted' => $deleted]);
+        }
+        out(405, ['error' => 'Phương thức không được hỗ trợ cho search/history/{id}.']);
+    }
+
     // /api/search/history
     if ($resource === 'search' && $sub === 'history' && count($parts) === 2) {
         if ($method === 'POST') {

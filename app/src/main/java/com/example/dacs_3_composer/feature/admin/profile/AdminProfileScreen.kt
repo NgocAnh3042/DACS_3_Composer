@@ -15,6 +15,7 @@ fun AdminProfileScreen(
     onNavigateToOverview: () -> Unit,
     onNavigateToUsers: () -> Unit,
     onNavigateToPromotions: () -> Unit,
+    onNavigateToCategories: () -> Unit = {},
     onNavigateToSupport: () -> Unit,
     onLogoutCallbackk: () -> Unit
 ) {
@@ -25,12 +26,21 @@ fun AdminProfileScreen(
             onSuccess = { Toast.makeText(context, "Đã cập nhật ảnh đại diện", Toast.LENGTH_SHORT).show() },
             onFailure = { Toast.makeText(context, "Không lưu được ảnh đại diện. Hãy thử lại.", Toast.LENGTH_LONG).show() })
     }
-    AdminProfileContent(state = state, onRefresh = viewModel::loadProfile, onPickAvatar = { picker.launch("image/*") },
+    AdminProfileContent(
+        state = state,
+        onRefresh = viewModel::loadProfile,
+        onPickAvatar = { picker.launch("image/*") },
         onSave = { name, phone, done ->
             viewModel.updateAccountInfo(name, phone) { success ->
                 done(success)
                 Toast.makeText(context, if (success) "Đã lưu thông tin tài khoản" else "Chưa lưu được thông tin. Hãy thử lại.", Toast.LENGTH_SHORT).show()
             }
-        }, onOverview = onNavigateToOverview, onUsers = onNavigateToUsers, onPromotions = onNavigateToPromotions,
-        onSupport = onNavigateToSupport, onLogout = { viewModel.logout(onLogoutCallbackk) })
+        },
+        onOverview = onNavigateToOverview,
+        onUsers = onNavigateToUsers,
+        onPromotions = onNavigateToPromotions,
+        onCategories = onNavigateToCategories,
+        onSupport = onNavigateToSupport,
+        onLogout = { viewModel.logout(onLogoutCallbackk) }
+    )
 }

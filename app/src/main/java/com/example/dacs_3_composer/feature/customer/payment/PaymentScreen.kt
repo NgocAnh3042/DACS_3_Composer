@@ -19,6 +19,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 
 @Composable
@@ -29,24 +33,38 @@ fun PaymentScreen(
     onPaymentFinished: () -> Unit
 ) {
     val context = LocalContext.current
-    val checkoutUrl by remember { derivedStateOf { viewModel.checkoutUrl } }
-    val isSuccess by remember { derivedStateOf { viewModel.isPaymentSuccess } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val checkoutUrl = viewModel.checkoutUrl
+    val isSuccess = viewModel.isPaymentSuccess
+    var hasAutoLaunchedTab by remember(orderId) { mutableStateOf(false) }
 
-    // Tự động khởi tạo thanh toán khi mở màn hình
     LaunchedEffect(orderId) {
-        if (!isSuccess && checkoutUrl == null) {
-            viewModel.createPayment(orderId, amount, "Thanh toán đơn hàng #$orderId")
+        viewModel.resetState()
+        viewModel.createPayment(orderId, amount, "Thanh toán đơn hàng #$orderId")
+    }
+
+    // Tự động kiểm tra lại khi người dùng từ trình duyệt QR quay lại ứng dụng, và dừng polling khi màn hình ẩn!
+    LaunchedEffect(lifecycle, orderId, checkoutUrl) {
+        if (checkoutUrl != null && !viewModel.isPaymentSuccess && !viewModel.isOrderCancelled) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.observeOrderStatus(orderId)
+                try {
+                    awaitCancellation()
+                } finally {
+                    viewModel.stopObserving()
+                }
+            }
         }
     }
 
-    // Tự động mở trình duyệt thanh toán khi nhận được Link từ Backend nội bộ
     LaunchedEffect(checkoutUrl) {
-        checkoutUrl?.let { url ->
+        if (checkoutUrl != null && !hasAutoLaunchedTab) {
+            hasAutoLaunchedTab = true
             try {
                 val intent = CustomTabsIntent.Builder()
                     .setShowTitle(true)
                     .build()
-                intent.launchUrl(context, Uri.parse(url))
+                intent.launchUrl(context, Uri.parse(checkoutUrl))
             } catch (e: Exception) {
                 Log.e("PaymentScreen", "Không thể mở trình duyệt: ${e.message}")
             }
@@ -55,7 +73,7 @@ fun PaymentScreen(
 
     LaunchedEffect(isSuccess) {
         if (isSuccess) {
-            delay(2500) // Đợi chút để người dùng thấy trạng thái thành công
+            delay(2000)
             onPaymentFinished()
         }
     }
@@ -86,7 +104,7 @@ fun PaymentScreen(
                         color = Color(0xFF1D1B20)
                     )
                     Text(
-                        text = "Đang quay lại trang đơn hàng...",
+                        text = "Đang chuyển đến trang theo dõi đơn hàng...",
                         fontSize = 14.sp,
                         color = Color.Gray
                     )
@@ -100,14 +118,14 @@ fun PaymentScreen(
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                     Text(
-                        text = "Đang tạo liên kết thanh toán...",
+                        text = "Đang khởi tạo phiên thanh toán an toàn...",
                         fontWeight = FontWeight.Medium,
                         color = Color.DarkGray
                     )
                     Text(
-                        text = "Hệ thống đang giao tiếp với PayOS",
+                        text = "Hệ thống đang kiểm chứng đơn hàng với PayOS",
                         fontSize = 12.sp,
-                        color = Color.LightGray
+                        color = Color.Gray
                     )
                 }
 
@@ -116,7 +134,7 @@ fun PaymentScreen(
                         imageVector = Icons.Default.Warning,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(80.dp)
+                        modifier = Modifier.size(76.dp)
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
@@ -126,49 +144,69 @@ fun PaymentScreen(
                         fontWeight = FontWeight.Medium
                     )
                     Spacer(modifier = Modifier.height(24.dp))
-                    Button(
-                        onClick = { viewModel.createPayment(orderId, amount, "Thanh toán đơn hàng #$orderId") },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2159BC)),
-                        shape = RoundedCornerShape(8.dp)
+                    if (!viewModel.isOrderCancelled) {
+                        Button(
+                            onClick = {
+                                hasAutoLaunchedTab = false
+                                viewModel.createPayment(orderId, amount, "Thanh toán đơn hàng #$orderId")
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2159BC)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Thử lại thanh toán")
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.stopObserving()
+                            onPaymentFinished()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Thử lại thanh toán")
+                        Text("Xem danh sách đơn hàng")
                     }
                 }
 
                 checkoutUrl != null -> {
-                    // Trạng thái chờ người dùng thanh toán trên trình duyệt
-                    CircularProgressIndicator(color = Color(0xFF2ECC71))
+                    CircularProgressIndicator(color = Color(0xFF2159BC))
                     Spacer(modifier = Modifier.height(24.dp))
                     Text(
-                        text = "Đang chờ thanh toán...",
+                        text = "Đang chờ xác nhận thanh toán...",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Vui lòng hoàn tất giao dịch trên trình duyệt",
+                        text = "Sau khi quét mã QR hoặc chuyển khoản trên PayOS, hệ thống sẽ tự động cập nhật trạng thái đơn.",
                         fontSize = 13.sp,
                         color = Color.Gray,
                         textAlign = TextAlign.Center
                     )
-                    
-                    Spacer(modifier = Modifier.height(40.dp))
-                    
-                    OutlinedButton(
+
+                    Spacer(modifier = Modifier.height(32.dp))
+
+                    Button(
                         onClick = {
-                            val intent = CustomTabsIntent.Builder().build()
-                            intent.launchUrl(context, Uri.parse(checkoutUrl!!))
+                            val intent = CustomTabsIntent.Builder().setShowTitle(true).build()
+                            intent.launchUrl(context, Uri.parse(checkoutUrl))
                         },
                         modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2159BC)),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Mở lại trang thanh toán")
+                        Text("Mở lại mã QR thanh toán")
                     }
-                    
+
                     TextButton(
-                        onClick = { viewModel.resetState() },
+                        onClick = {
+                            viewModel.stopObserving()
+                            onPaymentFinished()
+                        },
                         modifier = Modifier.padding(top = 8.dp)
                     ) {
-                        Text("Hủy và thử lại")
+                        Text("Quay lại danh sách đơn hàng", color = Color(0xFF4B5563))
                     }
                 }
             }

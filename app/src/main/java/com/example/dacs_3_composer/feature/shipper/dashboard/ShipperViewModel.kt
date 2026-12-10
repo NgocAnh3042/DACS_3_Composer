@@ -20,6 +20,9 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.ValueEventListener
 import com.google.firebase.database.ktx.database
 import com.google.firebase.ktx.Firebase
 import kotlinx.coroutines.Dispatchers
@@ -50,16 +53,64 @@ import java.util.concurrent.TimeUnit
 
 private data class DriverStatus(val isAvailable: Boolean = false)
 
+/**
+ * Pure filtering helpers so Shipper NEVER treats unassigned orders (`shipperId == ""`)
+ * or orders owned by another driver as their own active delivery.
+ * Supports Batch Delivery up to 2 concurrent active orders (`MAX_BATCH_ACTIVE_ORDERS`).
+ */
+internal const val MAX_BATCH_ACTIVE_ORDERS = 2
+
+internal fun resolveActiveDeliveryOrders(orders: List<Order>, currentShipperId: String): List<Order> {
+    if (currentShipperId.isBlank()) return emptyList()
+    return orders.filter { o ->
+        o.shipperId == currentShipperId && o.status in setOf(OrderStatus.ACCEPTED.name, OrderStatus.SHIPPING.name)
+    }.take(MAX_BATCH_ACTIVE_ORDERS)
+}
+
+internal fun resolveActiveDeliveryOrder(orders: List<Order>, currentShipperId: String): Order? {
+    return resolveActiveDeliveryOrders(orders, currentShipperId).firstOrNull()
+}
+
+internal fun resolveHistoryOrders(orders: List<Order>, currentShipperId: String): List<Order> {
+    if (currentShipperId.isBlank()) return emptyList()
+    return orders.filter { o ->
+        o.shipperId == currentShipperId && o.status in setOf(OrderStatus.COMPLETED.name, OrderStatus.CANCELLED.name)
+    }
+}
+
+internal fun resolveSelectedPreviewOrder(availableOrders: List<Order>, selectedOrderId: String?): Order? {
+    if (availableOrders.isEmpty()) return null
+    if (!selectedOrderId.isNullOrBlank()) {
+        availableOrders.firstOrNull { it.id == selectedOrderId }?.let { return it }
+    }
+    return availableOrders.first()
+}
+
 class ShipperViewModel : ViewModel() {
 
     private val auth = FirebaseAuth.getInstance()
     private val realtimeDb = Firebase.database.getReference("tracking")
+    private val dispatchEventsRef = Firebase.database.getReference("dispatch_events").child("available_orders")
+    private var dispatchEventListener: ValueEventListener? = null
 
     private val _isReadyToWork = MutableStateFlow(false)
     val isReadyToWork: StateFlow<Boolean> = _isReadyToWork.asStateFlow()
 
     private val _availableOrders = MutableStateFlow<List<Order>>(emptyList())
     val availableOrders: StateFlow<List<Order>> = _availableOrders.asStateFlow()
+
+    private val _acceptingOrderId = MutableStateFlow<String?>(null)
+    val acceptingOrderId: StateFlow<String?> = _acceptingOrderId.asStateFlow()
+
+    private val _dispatchNotice = MutableStateFlow<String?>(null)
+    val dispatchNotice: StateFlow<String?> = _dispatchNotice.asStateFlow()
+
+    fun clearDispatchNotice() {
+        _dispatchNotice.value = null
+    }
+
+    private val _activeDeliveryOrders = MutableStateFlow<List<Order>>(emptyList())
+    val activeDeliveryOrders: StateFlow<List<Order>> = _activeDeliveryOrders.asStateFlow()
 
     private val _activeDeliveryOrder = MutableStateFlow<Order?>(null)
     val activeDeliveryOrder: StateFlow<Order?> = _activeDeliveryOrder.asStateFlow()
@@ -79,10 +130,25 @@ class ShipperViewModel : ViewModel() {
     private val _routePoints = MutableStateFlow<List<GeoPoint>>(emptyList())
     val routePoints: StateFlow<List<GeoPoint>> = _routePoints.asStateFlow()
 
+    private val _previewRoutePoints = MutableStateFlow<List<GeoPoint>>(emptyList())
+    val previewRoutePoints: StateFlow<List<GeoPoint>> = _previewRoutePoints.asStateFlow()
+
+    private val _isUpdatingOrderStatus = MutableStateFlow(false)
+    val isUpdatingOrderStatus: StateFlow<Boolean> = _isUpdatingOrderStatus.asStateFlow()
+
+    private val _lastLocationUpdatedAtMs = MutableStateFlow(0L)
+    val lastLocationUpdatedAtMs: StateFlow<Long> = _lastLocationUpdatedAtMs.asStateFlow()
+
+    private var routeFetchJob: Job? = null
+    private var previewRouteFetchJob: Job? = null
+
+    // Cache tuyến đường theo tọa độ làm tròn (~11m) để tránh gọi lặp lại OSRM demo công cộng
+    private val routeMemoryCache = LinkedHashMap<String, List<GeoPoint>>(32, 0.75f, true)
+
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(3500, TimeUnit.MILLISECONDS)
+        .readTimeout(3500, TimeUnit.MILLISECONDS)
+        .writeTimeout(3500, TimeUnit.MILLISECONDS)
         .build()
 
     private var fusedLocationClient: FusedLocationProviderClient? = null
@@ -94,7 +160,7 @@ class ShipperViewModel : ViewModel() {
             val today = LocalDate.now()
             val totalToday = list.filter { order ->
                 order.status == OrderStatus.COMPLETED.name && completionDate(order) == today
-            }.sumOf { order -> order.shippingFee }
+            }.sumOf { order -> order.effectiveDriverEarning() }
             "${NumberFormat.getNumberInstance(Locale("vi", "VN")).format(totalToday.toLong())}đ"
         } catch (e: Exception) { "0đ" }
     }.stateIn(
@@ -130,47 +196,96 @@ class ShipperViewModel : ViewModel() {
     fun startAllListeners() {
         val uid = currentShipperId
         if (uid.isNotBlank()) {
-            listenToActiveDelivery()
-            listenToHistoryOrders()
+            listenToMyOrdersUnified()
         }
     }
 
     fun fetchOSRMRoute(startLat: Double, startLng: Double, endLat: Double, endLng: Double) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val serverUrls = listOf(
-                "https://router.project-osrm.org/route/v1/driving/${startLng},${startLat};${endLng},${endLat}?overview=full&geometries=polyline",
-                "https://routing.openstreetmap.de/routed-car/route/v1/driving/${startLng},${startLat};${endLng},${endLat}?overview=full&geometries=polyline"
-            )
-
-            Log.d("OSRM", "=== fetchOSRMRoute called ===")
-            var success = false
-
-            for ((index, url) in serverUrls.withIndex()) {
-                if (success) break
-                try {
-                    val request = Request.Builder().url(url).build()
-                    httpClient.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) return@use
-                        val responseData = response.body?.string() ?: return@use
-                        val jsonObject = JSONObject(responseData)
-                        if (jsonObject.optString("code", "") != "Ok") return@use
-
-                        val routes = jsonObject.getJSONArray("routes")
-                        if (routes.length() == 0) return@use
-
-                        val geometry = routes.getJSONObject(0).getString("geometry")
-                        val decodedPoints = decodePolylineToGeoPoints(geometry)
-
-                        if (decodedPoints.isNotEmpty()) {
-                            _routePoints.value = decodedPoints
-                            success = true
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e("OSRM", "Server ${index + 1} exception: ${e.message}")
-                }
+        routeFetchJob?.cancel()
+        val cacheKey = String.format(Locale.US, "%.4f,%.4f->%.4f,%.4f", startLat, startLng, endLat, endLng)
+        synchronized(routeMemoryCache) {
+            routeMemoryCache[cacheKey]?.let { cached ->
+                _routePoints.value = cached
+                return
             }
         }
+        routeFetchJob = viewModelScope.launch(Dispatchers.IO) {
+            _routePoints.value = requestRoutePoints(cacheKey, startLat, startLng, endLat, endLng)
+        }
+    }
+
+    /**
+     * Tải tuyến đường xem trước ① Quán -> ② Khách trên bản đồ tổng quan.
+     * Hủy ngay request cũ và xóa tuyến cũ tức thì khi tài xế chuyển sang đơn khác
+     * để không bao giờ còn lưu tuyến hoặc điểm khách của đơn trước đó.
+     */
+    fun fetchPreviewOSRMRoute(startLat: Double, startLng: Double, endLat: Double, endLng: Double) {
+        previewRouteFetchJob?.cancel()
+        val cacheKey = String.format(Locale.US, "%.4f,%.4f->%.4f,%.4f", startLat, startLng, endLat, endLng)
+        synchronized(routeMemoryCache) {
+            routeMemoryCache[cacheKey]?.let { cached ->
+                _previewRoutePoints.value = cached
+                return
+            }
+        }
+        // Xóa tuyến cũ ngay để tránh hiển thị tuyến của đơn trước trong lúc chờ OSRM
+        _previewRoutePoints.value = emptyList()
+        previewRouteFetchJob = viewModelScope.launch(Dispatchers.IO) {
+            val pts = requestRoutePoints(cacheKey, startLat, startLng, endLat, endLng)
+            _previewRoutePoints.value = pts
+        }
+    }
+
+    private fun requestRoutePoints(
+        cacheKey: String,
+        startLat: Double,
+        startLng: Double,
+        endLat: Double,
+        endLng: Double
+    ): List<GeoPoint> {
+        val serverUrls = listOf(
+            "https://router.project-osrm.org/route/v1/driving/${startLng},${startLat};${endLng},${endLat}?overview=full&geometries=polyline",
+            "https://routing.openstreetmap.de/routed-car/route/v1/driving/${startLng},${startLat};${endLng},${endLat}?overview=full&geometries=polyline"
+        )
+
+        for ((index, url) in serverUrls.withIndex()) {
+            try {
+                val request = Request.Builder().url(url).build()
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use
+                    val responseData = response.body?.string() ?: return@use
+                    val jsonObject = JSONObject(responseData)
+                    if (jsonObject.optString("code", "") != "Ok") return@use
+
+                    val routes = jsonObject.getJSONArray("routes")
+                    if (routes.length() == 0) return@use
+
+                    val geometry = routes.getJSONObject(0).getString("geometry")
+                    val decodedPoints = decodePolylineToGeoPoints(geometry)
+
+                    if (decodedPoints.isNotEmpty()) {
+                        synchronized(routeMemoryCache) {
+                            if (routeMemoryCache.size > 50) {
+                                routeMemoryCache.keys.firstOrNull()?.let { routeMemoryCache.remove(it) }
+                            }
+                            routeMemoryCache[cacheKey] = decodedPoints
+                        }
+                        return decodedPoints
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("OSRM", "Routing fallback notice (server ${index + 1}): ${e.message}")
+            }
+        }
+
+        // Fallback an toàn: vẽ đường nối trực tiếp nếu dịch vụ định tuyến công cộng quá hạn / gián đoạn
+        // Lưu ý: phí giao hàng đã chốt trên đơn tuyệt đối KHÔNG thay đổi theo tuyến hiển thị!
+        return listOf(GeoPoint(startLat, startLng), GeoPoint(endLat, endLng))
+    }
+
+    fun clearPreviewRoute() {
+        previewRouteFetchJob?.cancel()
+        _previewRoutePoints.value = emptyList()
     }
 
     private fun decodePolylineToGeoPoints(encoded: String): List<GeoPoint> {
@@ -234,12 +349,18 @@ class ShipperViewModel : ViewModel() {
         val uid = currentShipperId
         if (uid.isBlank()) return
         viewModelScope.launch {
-            while (true) {
-                runCatching { FoodHubClient.get<DriverStatus>("drivers", "me") }
-                    .onSuccess { _isReadyToWork.value=it.isAvailable; if(it.isAvailable)startListeningAvailableOrders() else stopListeningAvailableOrders() }
-                    .onFailure { Log.e("ShipperVM", "Không tải được trạng thái MySQL: ${it.message}") }
-                delay(5_000)
-            }
+            // Tải trạng thái 1 lần lúc mở app (không gọi lặp /drivers/me mỗi 5s gây tắc mạng)
+            runCatching { FoodHubClient.get<DriverStatus>("drivers", "me") }
+                .onSuccess {
+                    _isReadyToWork.value = it.isAvailable
+                    val activeCount = _activeDeliveryOrders.value.size
+                    if (it.isAvailable || activeCount == 1) {
+                        startListeningAvailableOrders()
+                    } else {
+                        stopListeningAvailableOrders()
+                    }
+                }
+                .onFailure { Log.e("ShipperVM", "Không tải được trạng thái MySQL: ${it.message}") }
         }
     }
 
@@ -248,63 +369,225 @@ class ShipperViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 FoodHubClient.update("drivers", "me", mapOf("isAvailable" to isReady))
-                _isReadyToWork.value=isReady
-            } catch (e: Exception) { e.printStackTrace() }
+                _isReadyToWork.value = isReady
+                if (isReady) {
+                    startListeningAvailableOrders()
+                } else {
+                    stopListeningAvailableOrders()
+                }
+            } catch (e: Exception) {
+                _dispatchNotice.value = FoodHubClient.extractReadableError(e, "Không thể đổi trạng thái làm việc.")
+            }
+        }
+    }
+
+    fun refreshAvailableOrdersNow() {
+        viewModelScope.launch {
+            runCatching { FoodHubClient.list<Order>("orders/available") }
+                .onSuccess { _availableOrders.value = it }
+                .onFailure { Log.e("ShipperVM", "Lỗi làm mới đơn trống: ${it.message}") }
         }
     }
 
     private fun startListeningAvailableOrders() {
-        if (availableOrdersJob?.isActive == true) return
+        // Lắng nghe tín hiệu thời gian thực qua Firebase RTDB: hễ 1 tài xế khác vừa nhận đơn là loại ngay đơn đó khỏi danh sách!
+        if (dispatchEventListener == null) {
+            val listener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    val claimedId = snapshot.child("lastClaimedOrderId").getValue(String::class.java).orEmpty()
+                    if (claimedId.isNotBlank()) {
+                        _availableOrders.value = _availableOrders.value.filterNot { it.id == claimedId }
+                    }
+                    refreshAvailableOrdersNow()
+                }
+                override fun onCancelled(error: DatabaseError) {}
+            }
+            dispatchEventListener = listener
+            runCatching { dispatchEventsRef.addValueEventListener(listener) }
+        }
 
-        // 🌟 LƯU Ý: Sàn đơn tự do lấy các đơn có trạng thái ACCEPTED nhưng CHƯA có ai giao (shipperId rỗng)
-        availableOrdersJob=viewModelScope.launch { while(true){runCatching{FoodHubClient.list<Order>("orders/available")}.onSuccess{_availableOrders.value=it}.onFailure{Log.e("ShipperVM","Lỗi tải đơn trống: ${it.message}")};delay(4_000)} }
+        if (availableOrdersJob?.isActive == true) return
+        // Đồng bộ dự phòng mỗi 8 giây (nhận đơn/loại đơn đã được đồng bộ tức thì qua Firebase RTDB ở trên)
+        availableOrdersJob = viewModelScope.launch {
+            while (true) {
+                runCatching { FoodHubClient.list<Order>("orders/available") }
+                    .onSuccess { _availableOrders.value = it }
+                    .onFailure { Log.e("ShipperVM", "Lỗi tải đơn trống: ${it.message}") }
+                delay(8_000)
+            }
+        }
     }
 
     private fun stopListeningAvailableOrders() {
+        dispatchEventListener?.let { listener ->
+            runCatching { dispatchEventsRef.removeEventListener(listener) }
+        }
+        dispatchEventListener = null
         availableOrdersJob?.cancel()
         availableOrdersJob = null
         _availableOrders.value = emptyList()
     }
 
-    private fun listenToActiveDelivery() {
+    /**
+     * Gộp chung tải đơn đang giao + lịch sử vào 1 vòng lặp duy nhất (giảm 66% số request GET /orders!).
+     * Tần suất thích ứng: 5 giây khi đang giao đơn, 15 giây khi rảnh.
+     */
+    private fun listenToMyOrdersUnified() {
         val uid = currentShipperId.ifBlank { return }
         if (activeOrderJob?.isActive == true) return
-        activeOrderJob=viewModelScope.launch { while(true){runCatching{FoodHubClient.list<Order>("orders")}.onSuccess{_activeDeliveryOrder.value=it.firstOrNull{o->o.status in setOf("ACCEPTED","SHIPPING")}}.onFailure{Log.e("ShipperVM","Lỗi chuyến đang giao: ${it.message}")};delay(4_000)} }
+        activeOrderJob = viewModelScope.launch {
+            while (true) {
+                loadMyOrders(showLoading = !historyLoaded)
+                val intervalMs = if (_activeDeliveryOrder.value != null) 5_000L else 15_000L
+                delay(intervalMs)
+            }
+        }
     }
 
-    private fun listenToHistoryOrders() {
-        val uid = currentShipperId.ifBlank { return }
-        if (historyOrdersJob?.isActive == true) return
+    fun refreshEarnings() { viewModelScope.launch { loadMyOrders(showLoading = true) } }
 
-        // 🌟 FIX 3: Loại bỏ điều kiện .whereEqualTo("status") ở tầng Query Firestore
-        // để có thể kéo về cả đơn hoàn thành (COMPLETED) lẫn đơn bị huỷ (CANCELLED) theo logic UI của bạn.
-        historyOrdersJob=viewModelScope.launch { while(true){ loadHistory(); delay(10_000) } }
-    }
-
-    fun refreshEarnings() { viewModelScope.launch { loadHistory(showLoading = true) } }
-
-    private suspend fun loadHistory(showLoading: Boolean = false) = historyMutex.withLock {
+    private suspend fun loadMyOrders(showLoading: Boolean = false) = historyMutex.withLock {
         _historyLoading.value = showLoading || !historyLoaded
         try {
-            _historyOrders.value = FoodHubClient.list<Order>("orders").filter {
-                it.shipperId == currentShipperId && it.status in setOf("COMPLETED", "CANCELLED")
+            val allOrders = FoodHubClient.list<Order>("orders")
+            val activeList = resolveActiveDeliveryOrders(allOrders, currentShipperId)
+            _activeDeliveryOrders.value = activeList
+            _activeDeliveryOrder.value = activeList.firstOrNull()
+            if (activeList.isEmpty() && currentTrackingOrderId != null && currentTrackingOrderId != "HEATING_MAP_PREVIEW") {
+                stopLocationUpdates()
             }
+            // Ghép đơn (Batch Delivery): khi đang giữ 1/2 đơn vẫn bật quét đơn chờ gần tuyến; đủ 2/2 thì tạm dừng quét
+            if (activeList.size == 1) {
+                startListeningAvailableOrders()
+            } else if (activeList.size >= MAX_BATCH_ACTIVE_ORDERS) {
+                stopListeningAvailableOrders()
+            }
+            _historyOrders.value = resolveHistoryOrders(allOrders, currentShipperId)
             _historyError.value = null
             historyLoaded = true
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (e: Exception) { _historyError.value = "Không tải được thu nhập. Hãy kiểm tra kết nối và thử lại."; Log.e("ShipperVM", "Lỗi tải lịch sử", e) }
-        finally { _historyLoading.value = false }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            _historyError.value = "Không tải được thu nhập. Hãy kiểm tra kết nối và thử lại."
+            Log.e("ShipperVM", "Lỗi tải đơn của tài xế", e)
+        } finally {
+            _historyLoading.value = false
+        }
     }
 
-    fun acceptOrder(orderId: String) {
-        val uid = currentShipperId.ifBlank { return }
+    /**
+     * Cập nhật trạng thái chuyến giao mà shipper ĐÃ nhận (ACCEPTED -> SHIPPING -> COMPLETED).
+     * Hỗ trợ ghép tối đa 2 đơn: khi hoàn tất 1 đơn, giữ nguyên đơn ghép còn lại (nếu có) và
+     * KHÔNG bao giờ tự động nhận đơn chờ tiếp theo.
+     */
+    fun updateActiveOrderStatus(
+        orderId: String,
+        targetStatus: String,
+        proofImageUrl: String? = null,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        if (_isUpdatingOrderStatus.value) return
         viewModelScope.launch {
+            _isUpdatingOrderStatus.value = true
             try {
-                isLoading = true
-                val response=FoodHubClient.api.create("deliveries/$orderId/accept",JsonObject())
-                if(!response.isSuccessful)error(response.errorBody()?.string() ?: "Không nhận được đơn")
+                val payload = mutableMapOf<String, Any>("status" to targetStatus)
+                if (!proofImageUrl.isNullOrBlank()) {
+                    payload["proofImageUrl"] = proofImageUrl
+                }
+                FoodHubClient.update("orders", orderId, payload)
+                FoodHubClient.invalidateCache("orders", "drivers")
+
+                if (targetStatus == OrderStatus.COMPLETED.name || targetStatus == OrderStatus.CANCELLED.name) {
+                    val remaining = _activeDeliveryOrders.value.filterNot { it.id == orderId }
+                    _activeDeliveryOrders.value = remaining
+                    _activeDeliveryOrder.value = remaining.firstOrNull()
+                    if (remaining.isEmpty()) {
+                        stopLocationUpdates()
+                        clearRoute()
+                    }
+                }
+
+                loadMyOrders(showLoading = false)
+
+                // Đồng bộ lại trạng thái sẵn sàng của tài xế (backend tự chuyển về available khi hoàn tất hết đơn)
+                runCatching { FoodHubClient.get<DriverStatus>("drivers", "me") }
+                    .onSuccess { status ->
+                        _isReadyToWork.value = status.isAvailable
+                        if (status.isAvailable || _activeDeliveryOrders.value.size == 1) {
+                            startListeningAvailableOrders()
+                            refreshAvailableOrdersNow()
+                        } else {
+                            stopListeningAvailableOrders()
+                        }
+                    }
+
+                onSuccess()
+            } catch (e: Exception) {
+                val readable = FoodHubClient.extractReadableError(e, "Không thể cập nhật trạng thái đơn hàng.")
+                _dispatchNotice.value = readable
+                onError(readable)
+            } finally {
+                _isUpdatingOrderStatus.value = false
+            }
+        }
+    }
+
+    fun acceptOrder(orderId: String, onAccepted: (String) -> Unit = {}) {
+        val uid = currentShipperId.ifBlank { return }
+        if (_acceptingOrderId.value != null) return
+        viewModelScope.launch {
+            _acceptingOrderId.value = orderId
+            isLoading = true
+            try {
+                val response = FoodHubClient.api.create("deliveries/$orderId/accept", JsonObject())
+                if (!response.isSuccessful) {
+                    val apiErr = FoodHubClient.parseApiException(response.code(), response.errorBody()?.string())
+                    if (response.code() == 409 && apiErr.errorCode == "ORDER_ALREADY_TAKEN_OR_UNAVAILABLE") {
+                        _availableOrders.value = _availableOrders.value.filterNot { it.id == orderId }
+                        refreshAvailableOrdersNow()
+                    }
+                    _dispatchNotice.value = apiErr.message
+                    return@launch
+                }
+
+                // Nhận đơn thành công -> xóa cache đơn cũ, loại ngay khỏi danh sách đơn chờ và phát tín hiệu thời gian thực tới các shipper khác
+                FoodHubClient.invalidateCache("orders", "drivers")
+                _availableOrders.value = _availableOrders.value.filterNot { it.id == orderId }
+                runCatching {
+                    dispatchEventsRef.setValue(
+                        mapOf(
+                            "lastClaimedOrderId" to orderId,
+                            "claimedBy" to uid,
+                            "updatedAt" to System.currentTimeMillis()
+                        )
+                    )
+                }
+                // Tải ngay danh sách đơn đang giao (hỗ trợ ghép tối đa 2 đơn gần tuyến)
+                var activeCount = 1
+                runCatching { FoodHubClient.list<Order>("orders") }
+                    .onSuccess { list ->
+                        val activeList = resolveActiveDeliveryOrders(list, uid)
+                        _activeDeliveryOrders.value = activeList
+                        _activeDeliveryOrder.value = activeList.firstOrNull()
+                        activeCount = activeList.size
+                    }
+                if (activeCount >= MAX_BATCH_ACTIVE_ORDERS) {
+                    stopListeningAvailableOrders()
+                    _dispatchNotice.value = "Ghép đơn 2/2 thành công! Cả hai chuyến giao đã sẵn sàng."
+                } else {
+                    startListeningAvailableOrders()
+                    _dispatchNotice.value = "Nhận đơn thành công! Bạn có thể ghép thêm tối đa 1 đơn gần tuyến."
+                }
+                onAccepted(orderId)
+            } catch (e: Exception) {
+                Log.e("ShipperVM", "Nhận đơn thất bại: ${e.message}")
+                _dispatchNotice.value = FoodHubClient.extractReadableError(e, "Không thể nhận đơn lúc này. Vui lòng thử lại.")
+                refreshAvailableOrdersNow()
+            } finally {
+                _acceptingOrderId.value = null
                 isLoading = false
-            } catch (e: Exception) { isLoading = false;Log.e("ShipperVM","Nhận đơn thất bại: ${e.message}") }
+            }
         }
     }
 
@@ -316,24 +599,37 @@ class ShipperViewModel : ViewModel() {
         currentTrackingOrderId = orderId
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
 
-        val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 4000)
-            .setMinUpdateIntervalMillis(2000)
-            .setMinUpdateDistanceMeters(2f)
+        // Giới hạn tần suất cập nhật GPS hợp lý (8 giây / tối thiểu 10m) để giảm tiêu hao pin (Stage 6.1)
+        val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 8_000L)
+            .setMinUpdateIntervalMillis(5_000L)
+            .setMinUpdateDistanceMeters(10f)
             .build()
 
         locationCallback = object : LocationCallback() {
             override fun onLocationResult(locationResult: LocationResult) {
                 val lastLocation = locationResult.lastLocation ?: return
+                val nowMs = System.currentTimeMillis()
                 val coordinates = mapOf(
                     "lat" to lastLocation.latitude,
                     "lng" to lastLocation.longitude
                 )
                 _currentShipperLocation.value = coordinates
+                _lastLocationUpdatedAtMs.value = nowMs
 
                 if (currentTrackingOrderId == orderId && orderId != "HEATING_MAP_PREVIEW") {
-                    try {
-                        realtimeDb.child(orderId).setValue(coordinates)
-                    } catch (e: Exception) { e.printStackTrace() }
+                    val targetIds = (_activeDeliveryOrders.value.map { it.id } + orderId)
+                        .filter { it.isNotBlank() && it != "HEATING_MAP_PREVIEW" }
+                        .distinct()
+                    val payload = mapOf(
+                        "lat" to lastLocation.latitude,
+                        "lng" to lastLocation.longitude,
+                        "updatedAt" to nowMs
+                    )
+                    targetIds.forEach { targetId ->
+                        try {
+                            realtimeDb.child(targetId).setValue(payload)
+                        } catch (e: Exception) { e.printStackTrace() }
+                    }
                 }
             }
         }
@@ -362,5 +658,7 @@ class ShipperViewModel : ViewModel() {
         stopListeningAvailableOrders()
         activeOrderJob?.cancel()
         historyOrdersJob?.cancel()
+        routeFetchJob?.cancel()
+        previewRouteFetchJob?.cancel()
     }
 }

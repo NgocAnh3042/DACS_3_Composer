@@ -102,6 +102,8 @@ fun RestauranProfileScreen(
 
             item {
                 ProfileStatsSection(
+                    ratingAvg = profileViewModel.storeRatingAvg,
+                    ratingCount = profileViewModel.storeRatingCount,
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
             }

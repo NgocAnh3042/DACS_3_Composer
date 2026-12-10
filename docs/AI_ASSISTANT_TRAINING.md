@@ -1,6 +1,12 @@
-# Hướng Dẫn "Huấn Luyện" & Tối Ưu Mô Hình AI Trợ Lý FoodHub (Groq)
+# Hướng Dẫn Tối Ưu, Few-Shot Động & Đánh Giá Hệ Thống AI FoodHub (Groq)
 
-Tài liệu này hướng dẫn cách cấu hình, điều khiển và huấn luyện mô hình Groq (`openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `llama-3.1-8b-instant`) trên **FoodHub** để hoạt động tự nhiên, thấu cảm và chuẩn xác như một nhân viên chăm sóc khách hàng (CSKH) người thật.
+Tài liệu này mô tả chính xác kiến trúc vận hành thực tế của hệ thống AI trên **FoodHub**, phân biệt rõ giữa **prompt/few-shot động**, **truy xuất dữ liệu TiDB**, **bộ nhớ phiên hội thoại**, **kiểm thử đánh giá** và **fine-tuning trọng số (chưa triển khai)**.
+
+> [!IMPORTANT]
+> **Model đang chạy thực tế trong mã nguồn hiện tại:**
+> - **Text LLM (`backenddd/ai/MealAdvisor.php`)**: Groq `openai/gpt-oss-120b` (`MealAdvisor::GROQ_MODEL`) với `response_format: json_schema` nghiêm ngặt.
+> - **Vision LLM (`backenddd/ai/FoodVisionMatcher.php`)**: Groq `qwen/qwen3.8-27b` (`FoodVisionMatcher::VISION_MODEL`) với `response_format: json_object`.
+> - Không có quy trình fine-tuning trọng số (weight training) nào đang chạy trên Groq; mọi cải tiến hiện tại thuộc tầng **prompt/dynamic few-shot, parser/orchestrator, grounding dữ liệu TiDB và guardrails**.
 
 ---
 
@@ -92,6 +98,10 @@ Groq là nền tảng điện toán suy luận siêu tốc (LPU Inference Engine
 - Các câu hỏi chưa được giải quyết được lưu với tiền tố `[Phản hồi AI · chờ nhân viên duyệt]` để Admin rà soát.
 - **Nguyên tắc an toàn**: Không tự động nạp dữ liệu từ tin nhắn của khách vào tập tri thức để tránh tấn công Prompt Injection và thông tin sai lệch.
 
+### Yếu tố 11: Nhận diện câu hỏi "Ngoài phạm vi cho phép" & Từ chối thân thiện
+- Với các câu hỏi nằm ngoài lĩnh vực FoodHub (giải bài tập toán/lý/hóa, viết code lập trình, giá vàng/chứng khoán/tiền số, kết quả bóng đá/xổ số, đặt vé máy bay/khách sạn/xe ôm chở người, bói toán, kê đơn thuốc...) hoặc tin nhắn gõ nhầm vô nghĩa (`asdfgh...`, ký tự lạ), hệ thống chủ động nhận diện qua `FoodHubKnowledgeBase::detectOutOfScope()`, phân loại LLM `out_of_scope` và bộ lọc tín hiệu thực đơn `MenuKnowledge::hasFoodOrMenuSignal()`.
+- AI phản hồi lịch sự, ấm áp bằng tiếng Việt tự nhiên có nêu rõ **"ngoài phạm vi cho phép"** của FoodHub AI (kèm guardrail bắt buộc giữ ranh giới này, không giải đáp kiến thức ngoài lề), đồng thời gợi ý khéo léo những việc FoodHub AI sẵn sàng hỗ trợ theo đúng vai trò người dùng (`customer`, `seller`, `driver`, `admin`).
+
 ---
 
 ## 3. Master System Prompt Cho Groq
@@ -116,11 +126,17 @@ CÁC NGUYÊN TẮC BẮT BUỘC:
 
 ---
 
-## 4. Hướng dẫn Fine-Tune mô hình (Tùy chọn nâng cao)
+## 4. Phân biệt rõ: Bộ mẫu tham chiếu JSONL, Bộ kiểm thử đánh giá và Fine-Tuning trọng số (LoRA)
 
-Nếu người dùng muốn huấn luyện thêm trọng số riêng (LoRA fine-tuning) cho các mô hình mã nguồn mở như **Llama 3.3 70B** hoặc **Llama 3.1 8B** rồi triển khai qua Groq hoặc vLLM:
+> [!IMPORTANT]
+> **Không nhầm lẫn giữa cập nhật dữ liệu tham chiếu/luật hội thoại với việc huấn luyện lại trọng số mô hình (model weight fine-tuning):**
+> 1. **Bộ mẫu hội thoại chuẩn (`docs/AI_TRAINING_DATASET.jsonl` — 500 mẫu)**: Là tập dữ liệu mẫu (reference / supervised dataset) định dạng chuẩn OpenAI/Groq Chat JSONL. Việc thêm/sửa tệp JSONL này trong repo **không tự động thay đổi trọng số** của các mô hình đang chạy trên Groq (`openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `llama-3.1-8b-instant`).
+> 2. **Cơ chế nâng cao độ hiểu đang chạy thực tế trên Backend (`backenddd/ai/`)**: Độ chính xác runtime đến từ bộ chuẩn hóa tiếng Việt/phương ngữ/viết tắt (`FoodHubKnowledgeBase.php`), phân tích ngữ cảnh hội thoại đa lượt (`ConversationContext.php`), truy hồi dữ liệu thật TiDB (`FoodHubSupport.php`, `MenuKnowledge.php`, `AiOrderDraftService.php`), System Prompt và các chốt chặn chống ảo giác (`MealAdvisor.php`).
+> 3. **Tách biệt tập mẫu huấn luyện và bộ kiểm thử đánh giá (`Evaluation Set`)**: Các bộ test tự động trong `backenddd/tests/*_test.php` kiểm chứng hành vi runtime độc lập bằng kịch bản hội thoại & dữ liệu giả lập SQLite riêng, không lấy nguyên câu trả lời tĩnh từ `AI_TRAINING_DATASET.jsonl` để tự chấm điểm giả tạo.
 
-1. **Bộ dữ liệu chuẩn bị**: Đã được tạo sẵn tại `docs/AI_TRAINING_DATASET.jsonl` theo chuẩn OpenAI / Groq Chat Format.
+Nếu muốn huấn luyện trọng số riêng (LoRA fine-tuning) cho mô hình mã nguồn mở (**Llama 3.3 70B** / **Llama 3.1 8B**) trên hạ tầng GPU riêng rồi triển khai qua vLLM hoặc endpoint hỗ trợ LoRA:
+
+1. **Bộ dữ liệu chuẩn bị**: Đã được tạo sẵn **500 mẫu hội thoại độc lập (single-turn & multi-turn)** tại `docs/AI_TRAINING_DATASET.jsonl` theo chuẩn OpenAI / Groq Chat Format (bao phủ 45 chủ đề tri thức vận hành, phương ngữ Bắc–Trung–Nam/teencode, AI Ordering Agent v2, đa vai trò Khách hàng/Nhà hàng/Shipper/Admin và các kịch bản từ chối thân thiện "ngoài phạm vi cho phép").
 2. **Quy trình fine-tuning với Unsloth / Hugging Face**:
    - Sử dụng thư viện `unsloth` trên GPU (Google Colab hoặc RunPod/A100):
    ```python
@@ -147,11 +163,38 @@ Nếu người dùng muốn huấn luyện thêm trọng số riêng (LoRA fine-
 
 ---
 
-## 5. Kiểm tra & Xác minh
+## 5. Few-Shot Động, Tách Tập Chống Rò Rỉ & Kiểm Duyệt Phản Hồi (01/12/2026)
 
-Chạy bộ test tự động kiểm tra toàn diện 10 yếu tố và các chốt an toàn (guardrails):
+1. **Kiểm toán & tách tập từ `docs/AI_TRAINING_DATASET.jsonl` (`backenddd/tools/ai-dataset-audit.php`)**:
+   - Đếm thực tế: **500** mẫu (`461` đơn lượt, `39` đa lượt; `0` lỗi JSON/thứ tự vai trò; `0` trùng lặp; `1` mẫu thiếu ngữ cảnh ở dòng 160 bị loại khỏi pool runtime; `499` mẫu hợp lệ).
+   - Tách theo nhóm tình huống (`groupKey`) chống rò rỉ dữ liệu vào `backenddd/ai/datasets/`:
+     - `dev_fewshot_pool.jsonl`: **338** mẫu (nguồn duy nhất được nạp lúc chạy).
+     - `val_split.jsonl`: **77** mẫu (tinh chỉnh nội bộ).
+     - `heldout_test_split.jsonl`: **84** mẫu (giữ kín hoàn toàn, cấm đưa vào prompt).
+2. **Truy xuất Few-Shot động (`backenddd/ai/DynamicFewShotRetriever.php`)**:
+   - Chỉ đọc `dev_fewshot_pool.jsonl`, dựng chỉ mục token/bigram có **disk cache theo phiên bản tệp** (không parse lại JSONL trên mọi request).
+   - Chọn tối đa `2–3` ví dụ đúng vai trò (`customer`/`seller`/`driver`/`admin`), giới hạn ngân sách ký tự (`1350` ký tự), bỏ qua khi điểm liên quan `< 4.0` và luôn kèm khung cảnh báo không lấy giá/mã đơn mẫu làm dữ liệu thật.
+   - **Feature flag & Rollback tức thì**: bật mặc định; tắt ngay về `FoodHubSystemPrompt::styleExamples()` tĩnh bằng biến môi trường `FOODHUB_AI_DYNAMIC_FEWSHOT=0` hoặc `$config['ai_features']['dynamic_fewshot'] = false`.
+3. **Vòng lặp dữ liệu thực tế & Điều kiện cân nhắc Fine-Tuning (Giai đoạn 7)**:
+   - Không tự động nạp tin nhắn người dùng vào `dev_fewshot_pool.jsonl`. Phản hồi xấu (`ai_feedback` hoặc phiếu `[Phản hồi AI · chờ nhân viên duyệt]`) chỉ được đưa vào tập phát triển sau khi con người ẩn danh PII, chuẩn hóa và kiểm duyệt.
+   - **Chỉ cân nhắc fine-tuning trọng số (SFT/LoRA trên hạ tầng tự chủ) khi đồng thời có bằng chứng đo được**:
+     1. Đã tối ưu prompt, dynamic few-shot, retrieval và parser nhưng tỷ lệ lỗi ngữ nghĩa/phong cách trên tập giữ kín (`heldout_test_split.jsonl` + live eval thật) vẫn lặp lại có hệ thống (ví dụ `> 10–15%` ca thất bại dù dữ liệu grounding đã đúng).
+     2. Tích lũy được tối thiểu **1.000–2.000+ mẫu hội thoại đa lượt thực tế đã ẩn danh & kiểm duyệt thủ công** (không sinh máy hàng loạt trùng lặp).
+     3. Có phương án hạ tầng chạy model fine-tuned ổn định, kiểm soát chi phí/độ trễ và giữ nguyên 100% lớp grounding TiDB + guardrails hiện tại.
+
+---
+
+## 6. Kiểm tra & Xác minh
+
+Chạy bộ kiểm thử tự động & công cụ đánh giá:
 
 ```powershell
-php -d extension_dir=C:\php82\ext -d extension=mbstring -d extension=pdo_sqlite backenddd/tests/foodhub_human_ai_test.php
-php -d extension_dir=C:\php82\ext -d extension=mbstring -d extension=pdo_sqlite backenddd/tests/foodhub_support_test.php
+# Bộ đánh giá đa lượt khó (mock offline, 0 chi phí API)
+C:\php82\php.exe -d extension_dir=C:\php82\ext -d extension=mbstring -d extension=pdo_sqlite backenddd/tools/ai-eval-runner.php --mode=mock --fewshot=on
+
+# Kiểm tra kế hoạch đánh giá live (dry-run, 0 lời gọi Groq)
+C:\php82\php.exe -d extension_dir=C:\php82\ext -d extension=mbstring -d extension=pdo_sqlite backenddd/tools/ai-eval-runner.php --mode=live-dry-run --max-cases=5 --max-tokens=4000
+
+# Bộ kiểm thử hồi quy tối ưu AI mới (67 checks)
+C:\php82\php.exe -d extension_dir=C:\php82\ext -d extension=mbstring -d extension=pdo_sqlite backenddd/tests/foodhub_ai_optimization_test.php
 ```

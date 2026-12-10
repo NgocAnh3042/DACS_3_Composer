@@ -1,14 +1,16 @@
 package com.example.dacs_3_composer.feature.shipper.dashboard.components
 
 import android.annotation.SuppressLint
-import android.content.Context
-import android.view.MotionEvent
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Typeface
 import android.net.Uri
+import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,16 +31,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.dacs_3_composer.core.model.Order
 import com.example.dacs_3_composer.feature.shipper.dashboard.ShipperViewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -59,23 +63,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.maplibre.android.annotations.MarkerOptions
-import org.maplibre.android.annotations.Marker
+import org.maplibre.android.annotations.Icon
 import org.maplibre.android.annotations.IconFactory
+import org.maplibre.android.annotations.Marker
+import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-private val MapBlue = Color(0xFF2159BC)
-private val MapInk = Color(0xFF172333)
-private const val SHIPPER_MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
-private const val SHIPPER_MAP_LOADING_STYLE = "asset://shipper_map_loading_style.json"
+internal val MapBlue = Color(0xFF2159BC)
+internal val MapRed = Color(0xFFDC2626)
+internal val MapInk = Color(0xFF172333)
+internal const val SHIPPER_MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+internal const val SHIPPER_MAP_LOADING_STYLE = "asset://shipper_map_loading_style.json"
 
-private fun Map<String, Double>?.toLatLng(): LatLng? {
+internal fun Map<String, Double>?.toLatLng(): LatLng? {
     val coordinates = this ?: return null
     val lat = coordinates["lat"] ?: return null
     val lng = coordinates["lng"] ?: return null
@@ -83,11 +90,56 @@ private fun Map<String, Double>?.toLatLng(): LatLng? {
     return LatLng(lat, lng)
 }
 
-private fun Order.destination(): LatLng? {
-    val lat = if (status == "ACCEPTED") restaurantLat else customerLat
-    val lng = if (status == "ACCEPTED") restaurantLng else customerLng
-    if (lat == null || lng == null || lat !in -90.0..90.0 || lng !in -180.0..180.0) return null
+internal fun validLatLng(lat: Double?, lng: Double?): LatLng? {
+    if (lat == null || lng == null) return null
+    if (lat == 0.0 && lng == 0.0) return null
+    if (lat !in -90.0..90.0 || lng !in -180.0..180.0) return null
     return LatLng(lat, lng)
+}
+
+internal fun createNumberedPinIcon(context: Context, label: String, fillColorInt: Int): Icon {
+    val w = 78
+    val h = 92
+    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    val cx = w / 2f
+    val cy = 34f
+    val r = 28f
+
+    // White outline tail + circle
+    val tailWhite = Path().apply {
+        moveTo(cx - 14f, cy + 20f)
+        lineTo(cx + 14f, cy + 20f)
+        lineTo(cx, h - 4f)
+        close()
+    }
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawPath(tailWhite, paint)
+    canvas.drawCircle(cx, cy, r + 4f, paint)
+
+    // Colored pin tail + circle
+    val tailFill = Path().apply {
+        moveTo(cx - 10f, cy + 19f)
+        lineTo(cx + 10f, cy + 19f)
+        lineTo(cx, h - 10f)
+        close()
+    }
+    paint.color = fillColorInt
+    canvas.drawPath(tailFill, paint)
+    canvas.drawCircle(cx, cy, r, paint)
+
+    // Bold centered number ("1" or "2")
+    paint.color = android.graphics.Color.WHITE
+    paint.textSize = 34f
+    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    paint.textAlign = Paint.Align.CENTER
+    val fm = paint.fontMetrics
+    val textY = cy - (fm.ascent + fm.descent) / 2f
+    canvas.drawText(label, cx, textY, paint)
+
+    return IconFactory.getInstance(context).fromBitmap(bitmap)
 }
 
 @OptIn(ExperimentalPermissionsApi::class)
@@ -103,21 +155,30 @@ fun ShipperMapView(
     val context = LocalContext.current
     val latestMapTouchChange by rememberUpdatedState(onMapTouchChange)
     val permission = rememberPermissionState(android.Manifest.permission.ACCESS_FINE_LOCATION)
-    val isPreview = order.id == "HEATING_MAP_PREVIEW"
+    val isHeatPreview = order.id == "HEATING_MAP_PREVIEW"
+    val isOrderRoutePreview = !isHeatPreview && (!enableTracking || order.shipperId.isBlank())
     val isGoingToRestaurant = order.status == "ACCEPTED"
-    val destination = order.destination()
-    val destinationLabel = if (isGoingToRestaurant) order.restaurantName.ifBlank { "Nhà hàng" }
-        else order.customerAddress.ifBlank { "Khách hàng" }
+
+    val restaurantPoint = remember(order.restaurantLat, order.restaurantLng) {
+        validLatLng(order.restaurantLat, order.restaurantLng)
+    }
+    val customerPoint = remember(order.customerLat, order.customerLng) {
+        validLatLng(order.customerLat, order.customerLng)
+    }
+    val restaurantLabel = order.restaurantName.ifBlank { "Điểm lấy hàng (Quán)" }
+    val customerLabel = order.customerAddress.ifBlank { "Điểm giao hàng (Khách)" }
+    val distanceKm = order.effectiveDistanceKm()
+
     val deviceLocation by shipperViewModel.currentShipperLocation.collectAsState()
     val routePoints by shipperViewModel.routePoints.collectAsState()
     var liveLocation by remember(order.id) { mutableStateOf<LatLng?>(null) }
     val current = deviceLocation.toLatLng() ?: liveLocation
-    var followDriver by remember(order.id) { mutableStateOf(true) }
+    var followDriver by remember(order.id) { mutableStateOf(isHeatPreview) }
     var frameMapTouch by remember(order.id) { mutableStateOf(false) }
     var nativeMapTouch by remember(order.id) { mutableStateOf(false) }
     var recenterRequest by remember(order.id) { mutableIntStateOf(0) }
-    var fitRouteRequest by remember(order.id) { mutableIntStateOf(0) }
-    var lastRouteStart by remember(order.id, order.status) { mutableStateOf<LatLng?>(null) }
+    var fitRouteRequest by remember(order.id) { mutableIntStateOf(if (!isHeatPreview) 1 else 0) }
+    var lastRouteKey by remember(order.id, order.status, isOrderRoutePreview) { mutableStateOf<String?>(null) }
 
     val gpsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
@@ -146,16 +207,16 @@ fun ShipperMapView(
     LaunchedEffect(permission.status.isGranted, order.id, enableTracking) {
         if (permission.status.isGranted) {
             shipperViewModel.fetchCurrentLocationOnce(context)
-            requestGps()
-        } else {
+            if (enableTracking || isHeatPreview) requestGps()
+        } else if (isHeatPreview || enableTracking) {
             permission.launchPermissionRequest()
         }
     }
 
     DisposableEffect(order.id, enableTracking) {
-        if (!enableTracking || isPreview) {
+        if (!enableTracking || isHeatPreview) {
             onDispose {
-                if (isPreview) shipperViewModel.stopLocationUpdates()
+                if (isHeatPreview) shipperViewModel.stopLocationUpdates()
                 shipperViewModel.clearRoute()
             }
         } else {
@@ -177,27 +238,45 @@ fun ShipperMapView(
         }
     }
 
-    LaunchedEffect(current, destination, order.status) {
-        if (isPreview || current == null || destination == null) return@LaunchedEffect
-        val previous = lastRouteStart
-        val moved = previous == null || kotlin.math.abs(previous.latitude - current.latitude) > 0.00035 ||
-            kotlin.math.abs(previous.longitude - current.longitude) > 0.00035
-        if (moved || routePoints.isEmpty()) {
-            lastRouteStart = current
-            shipperViewModel.fetchOSRMRoute(current.latitude, current.longitude, destination.latitude, destination.longitude)
+    // Tự động lấy tuyến đường thực tế OSRM:
+    // - Khi xem đơn chờ (hoặc chưa bật GPS): vẽ tuyến trực tiếp từ ① Quán -> ② Khách
+    // - Khi đang giao hàng và có GPS: vẽ tuyến từ Tài xế -> ① Quán (ACCEPTED) hoặc Tài xế -> ② Khách (SHIPPING)
+    LaunchedEffect(current, restaurantPoint, customerPoint, order.status, isOrderRoutePreview) {
+        if (isHeatPreview) return@LaunchedEffect
+        val startPt: LatLng?
+        val endPt: LatLng?
+        if (isOrderRoutePreview || current == null) {
+            startPt = restaurantPoint
+            endPt = customerPoint
+        } else {
+            startPt = current
+            endPt = if (isGoingToRestaurant) restaurantPoint else customerPoint
+        }
+        if (startPt != null && endPt != null) {
+            val key = String.format(Locale.US, "%.4f,%.4f->%.4f,%.4f", startPt.latitude, startPt.longitude, endPt.latitude, endPt.longitude)
+            if (key != lastRouteKey || routePoints.isEmpty()) {
+                lastRouteKey = key
+                shipperViewModel.fetchOSRMRoute(startPt.latitude, startPt.longitude, endPt.latitude, endPt.longitude)
+            }
         }
     }
 
+    val canRenderOrderMap = !isHeatPreview && (restaurantPoint != null || customerPoint != null)
+
     when {
-        !permission.status.isGranted -> MapMessage(modifier, "Cần quyền truy cập vị trí", "Cho phép vị trí để xem bản đồ giao hàng.") {
+        isHeatPreview && !permission.status.isGranted -> MapMessage(modifier, "Cần quyền truy cập vị trí", "Cho phép vị trí để xem bản đồ hoạt động.") {
             permission.launchPermissionRequest()
         }
-        current == null -> MapMessage(modifier, "Đang xác định vị trí của bạn", "Kiểm tra GPS trên điện thoại rồi thử lại.") {
+        isHeatPreview && current == null -> MapMessage(modifier, "Đang xác định vị trí của bạn", "Kiểm tra GPS trên điện thoại rồi thử lại.") {
             shipperViewModel.fetchCurrentLocationOnce(context)
             requestGps()
         }
+        !isHeatPreview && !canRenderOrderMap && current == null -> MapMessage(modifier, "Chưa có tọa độ giao hàng", "Đơn hàng này chưa có tọa độ quán và khách hàng.") {
+            shipperViewModel.fetchCurrentLocationOnce(context)
+        }
         else -> {
-            val route = if (isPreview) emptyList() else routePoints.map { LatLng(it.latitude, it.longitude) }
+            val route = if (isHeatPreview) emptyList() else routePoints.map { LatLng(it.latitude, it.longitude) }
+            val fallbackCenter = restaurantPoint ?: customerPoint ?: current ?: LatLng(16.0544, 108.2022)
 
             Box(modifier = modifier.pointerInput(order.id) {
                 awaitEachGesture {
@@ -214,8 +293,11 @@ fun ShipperMapView(
                 NativeShipperMap(
                     modifier = Modifier.fillMaxSize(),
                     current = current,
-                    destination = if (isPreview) null else destination,
-                    destinationLabel = destinationLabel,
+                    fallbackCenter = fallbackCenter,
+                    restaurantPoint = if (isHeatPreview) null else restaurantPoint,
+                    restaurantLabel = "1. Quán: $restaurantLabel",
+                    customerPoint = if (isHeatPreview) null else customerPoint,
+                    customerLabel = "2. Khách: $customerLabel",
                     route = route,
                     followDriver = followDriver,
                     recenterRequest = recenterRequest,
@@ -227,6 +309,7 @@ fun ShipperMapView(
                     }
                 )
 
+                // Nhãn trạng thái tuyến ở góc trên trái
                 Surface(
                     modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
                     shape = RoundedCornerShape(12.dp), color = Color.White, shadowElevation = 3.dp
@@ -234,21 +317,37 @@ fun ShipperMapView(
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Place, contentDescription = null, tint = MapBlue, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text(if (isPreview) "Vị trí hiện tại" else if (isGoingToRestaurant) "Đang đến quán" else "Đang đến khách",
-                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MapInk)
+                        val badgeLabel = when {
+                            isHeatPreview -> "Vị trí hiện tại"
+                            isOrderRoutePreview -> {
+                                val distTxt = distanceKm?.let { " • ${String.format(Locale.US, "%.1f", it)} km" } ?: ""
+                                "Tuyến ① Quán → ② Khách$distTxt"
+                            }
+                            isGoingToRestaurant -> "Đang đến ① Quán lấy hàng"
+                            else -> "Đang giao tới ② Khách"
+                        }
+                        Text(
+                            badgeLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MapInk
+                        )
                     }
                 }
 
+                // Nút định vị & phóng toàn tuyến ① → ②
                 Column(
                     modifier = Modifier.align(Alignment.CenterEnd).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    MapAction(Icons.Default.MyLocation, "Định vị lại") {
-                        followDriver = true
-                        recenterRequest++
+                    if (current != null) {
+                        MapAction(Icons.Default.MyLocation, "Định vị của bạn") {
+                            followDriver = true
+                            recenterRequest++
+                        }
                     }
-                    if (!isPreview && destination != null) {
-                        MapAction(Icons.Default.ZoomOutMap, "Xem toàn tuyến") {
+                    if (!isHeatPreview && (restaurantPoint != null || customerPoint != null)) {
+                        MapAction(Icons.Default.ZoomOutMap, "Xem toàn tuyến ① → ②") {
                             followDriver = false
                             fitRouteRequest++
                         }
@@ -258,7 +357,7 @@ fun ShipperMapView(
                 Text(
                     text = "© OpenMapTiles · © OpenStreetMap contributors",
                     modifier = Modifier.align(Alignment.BottomStart)
-                        .padding(start = 12.dp, bottom = if (isPreview) 12.dp else 82.dp)
+                        .padding(start = 12.dp, bottom = if (isHeatPreview) 12.dp else 96.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .background(Color.White.copy(alpha = 0.94f))
                         .clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openfreemap.org/"))) }
@@ -267,17 +366,18 @@ fun ShipperMapView(
                     color = MapInk
                 )
 
-                if (!isPreview) {
+                // Thẻ chú thích 2 điểm ① (Quán) và ② (Khách) ngay dưới bản đồ
+                if (!isHeatPreview) {
                     Surface(
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
                         shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 4.dp
                     ) {
-                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            Text(if (isGoingToRestaurant) "Điểm lấy hàng" else "Điểm giao hàng",
-                                style = MaterialTheme.typography.labelSmall, color = Color(0xFF66758A))
-                            Text(destinationLabel, style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold, color = MapInk, maxLines = 1)
-                            if (destination == null) Text("Chưa có tọa độ điểm đến", style = MaterialTheme.typography.labelSmall, color = Color(0xFF66758A))
+                        Column(
+                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MapLegendRow("1", MapBlue, "Quán:", restaurantLabel)
+                            MapLegendRow("2", MapRed, "Khách:", customerLabel)
                         }
                     }
                 }
@@ -287,10 +387,33 @@ fun ShipperMapView(
 }
 
 @Composable
+private fun MapLegendRow(num: String, color: Color, prefix: String, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            modifier = Modifier.size(20.dp).clip(CircleShape).background(color),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(num, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        Text(
+            text = "$prefix $text",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MapInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun NativeShipperMap(
-    current: LatLng,
-    destination: LatLng?,
-    destinationLabel: String,
+    current: LatLng?,
+    fallbackCenter: LatLng,
+    restaurantPoint: LatLng?,
+    restaurantLabel: String,
+    customerPoint: LatLng?,
+    customerLabel: String,
     route: List<LatLng>,
     followDriver: Boolean,
     recenterRequest: Int,
@@ -312,6 +435,7 @@ private fun NativeShipperMap(
     var mapError by remember(mapView) { mutableStateOf<String?>(null) }
     var probing by remember(mapView) { mutableStateOf(true) }
     var retryRequest by remember(mapView) { mutableIntStateOf(0) }
+
     DisposableEffect(mapView) {
         mapView.onTouchChange = { touched ->
             if (touched) { latestOnGesture(); map?.cancelTransitions() }
@@ -319,18 +443,27 @@ private fun NativeShipperMap(
         }
         onDispose { mapView.onTouchChange = {}; latestOnTouchChange(false) }
     }
+
     val driverIcon = remember(mapView) {
-        val size = 48
+        val size = 46
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.color = android.graphics.Color.WHITE
-        canvas.drawCircle(24f, 24f, 21f, paint)
-        paint.color = android.graphics.Color.rgb(33, 89, 188)
-        canvas.drawCircle(24f, 24f, 16f, paint)
+        canvas.drawCircle(23f, 23f, 20f, paint)
+        paint.color = android.graphics.Color.rgb(16, 185, 129)
+        canvas.drawCircle(23f, 23f, 15f, paint)
         paint.color = android.graphics.Color.WHITE
-        canvas.drawCircle(24f, 24f, 5f, paint)
+        canvas.drawCircle(23f, 23f, 5f, paint)
         IconFactory.getInstance(context).fromBitmap(bitmap)
+    }
+
+    // Marker đánh số rõ ràng: Số 1 (Quán - xanh dương) và Số 2 (Khách - đỏ)
+    val restaurantPinIcon = remember(mapView) {
+        createNumberedPinIcon(context, "1", android.graphics.Color.rgb(33, 89, 188))
+    }
+    val customerPinIcon = remember(mapView) {
+        createNumberedPinIcon(context, "2", android.graphics.Color.rgb(220, 38, 38))
     }
 
     DisposableEffect(mapView, lifecycleOwner) {
@@ -379,7 +512,7 @@ private fun NativeShipperMap(
                 readyMap.uiSettings.isRotateGesturesEnabled = false
                 readyMap.uiSettings.isTiltGesturesEnabled = false
                 readyMap.uiSettings.setAttributionEnabled(true)
-                val bottomMargin = (context.resources.displayMetrics.density * 82).toInt()
+                val bottomMargin = (context.resources.displayMetrics.density * 96).toInt()
                 readyMap.uiSettings.setAttributionMargins(8, 8, 8, bottomMargin)
                 readyMap.addOnCameraMoveStartedListener { reason ->
                     if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) latestOnGesture()
@@ -437,41 +570,83 @@ private fun NativeShipperMap(
         }
     }
 
-    LaunchedEffect(map, styleReady, destination, destinationLabel, route) {
+    // Vẽ đường tuyến và đặt đầy đủ Marker số ① (Quán), số ② (Khách), và chấm xanh tài xế (nếu có)
+    LaunchedEffect(map, styleReady, restaurantPoint, restaurantLabel, customerPoint, customerLabel, route) {
         val readyMap = map ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
         readyMap.removeAnnotations()
         if (route.size > 1) {
-            readyMap.addPolyline(PolylineOptions().addAll(route).color(android.graphics.Color.WHITE).width(19f))
-            readyMap.addPolyline(PolylineOptions().addAll(route).color(android.graphics.Color.rgb(33, 89, 188)).width(11f))
+            readyMap.addPolyline(PolylineOptions().addAll(route).color(android.graphics.Color.WHITE).width(16f))
+            readyMap.addPolyline(PolylineOptions().addAll(route).color(android.graphics.Color.rgb(33, 89, 188)).width(9f))
         }
-        driverMarker = readyMap.addMarker(MarkerOptions().position(current).title("Vị trí của bạn").icon(driverIcon))
-        if (destination != null) readyMap.addMarker(MarkerOptions().position(destination).title(destinationLabel))
+        if (restaurantPoint != null) {
+            readyMap.addMarker(
+                MarkerOptions()
+                    .position(restaurantPoint)
+                    .title(restaurantLabel)
+                    .icon(restaurantPinIcon)
+            )
+        }
+        if (customerPoint != null) {
+            readyMap.addMarker(
+                MarkerOptions()
+                    .position(customerPoint)
+                    .title(customerLabel)
+                    .icon(customerPinIcon)
+            )
+        }
+        driverMarker = if (current != null) {
+            readyMap.addMarker(MarkerOptions().position(current).title("Vị trí tài xế").icon(driverIcon))
+        } else {
+            null
+        }
     }
 
-    LaunchedEffect(map, current, driverMarker) {
+    LaunchedEffect(map, styleReady, current, driverMarker) {
         val readyMap = map ?: return@LaunchedEffect
-        val marker = driverMarker ?: return@LaunchedEffect
-        marker.position = current
-        readyMap.updateMarker(marker)
+        if (!styleReady || current == null) return@LaunchedEffect
+        val marker = driverMarker
+        if (marker != null) {
+            marker.position = current
+            readyMap.updateMarker(marker)
+        } else {
+            driverMarker = readyMap.addMarker(MarkerOptions().position(current).title("Vị trí tài xế").icon(driverIcon))
+        }
     }
 
     LaunchedEffect(map, styleReady, current, followDriver, recenterRequest) {
         val readyMap = map ?: return@LaunchedEffect
-        if (styleReady && followDriver) {
-            readyMap.animateCamera(CameraUpdateFactory.newLatLngZoom(current, 16.0), 600)
+        if (styleReady && followDriver && current != null) {
+            readyMap.animateCamera(CameraUpdateFactory.newLatLngZoom(current, 15.5), 500)
         }
     }
 
-    LaunchedEffect(map, styleReady, fitRouteRequest) {
+    // Tự động cân khung nhìn để hiển thị trọn vẹn cả điểm ① Quán và ② Khách ngay khi mở đơn!
+    LaunchedEffect(map, styleReady, fitRouteRequest, restaurantPoint, customerPoint, route.size) {
         val readyMap = map ?: return@LaunchedEffect
-        if (!styleReady || fitRouteRequest == 0 || destination == null) return@LaunchedEffect
-        val bounds = LatLngBounds.Builder().include(current).include(destination).apply {
-            route.forEach { include(it) }
-        }.build()
-        val padding = (context.resources.displayMetrics.density * 64).toInt()
-        runCatching { readyMap.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, padding), 600) }
-            .onFailure { Toast.makeText(context, "Chưa thể hiển thị toàn tuyến", Toast.LENGTH_SHORT).show() }
+        if (!styleReady || followDriver) return@LaunchedEffect
+        val pts = buildList {
+            restaurantPoint?.let(::add)
+            customerPoint?.let(::add)
+            route.forEach(::add)
+        }
+        if (pts.size >= 2) {
+            val builder = LatLngBounds.Builder()
+            pts.forEach { builder.include(it) }
+            val bounds = runCatching { builder.build() }.getOrNull()
+            if (bounds != null) {
+                val padH = (context.resources.displayMetrics.density * 52).toInt()
+                val padTop = (context.resources.displayMetrics.density * 70).toInt()
+                val padBottom = (context.resources.displayMetrics.density * 118).toInt()
+                runCatching {
+                    readyMap.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, padH, padTop, padH, padBottom), 600)
+                }.onFailure {
+                    readyMap.animateCamera(CameraUpdateFactory.newLatLngZoom(fallbackCenter, 14.5), 500)
+                }
+            }
+        } else {
+            readyMap.animateCamera(CameraUpdateFactory.newLatLngZoom(pts.firstOrNull() ?: fallbackCenter, 15.0), 500)
+        }
     }
 
     Box(modifier = modifier.background(Color(0xFFE8F0FA))) {
@@ -496,7 +671,7 @@ private fun NativeShipperMap(
 }
 
 /** Give the native map exclusive ownership until the finger leaves the gesture. */
-private class ShipperGestureMapView(context: Context) : MapView(context) {
+internal class ShipperGestureMapView(context: Context) : MapView(context) {
     var onTouchChange: (Boolean) -> Unit = {}
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) onTouchChange(true)
@@ -515,7 +690,7 @@ private class ShipperGestureMapView(context: Context) : MapView(context) {
 @Composable
 private fun MapAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     Surface(shape = CircleShape, color = Color.White, shadowElevation = 4.dp) {
-        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        IconButton(onClick = onClick, modifier = Modifier.size(46.dp)) {
             Icon(icon, contentDescription = label, tint = MapBlue)
         }
     }

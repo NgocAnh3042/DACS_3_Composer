@@ -115,7 +115,7 @@ def preflight(client):
         $certs=file_get_contents('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
         if(!is_array(json_decode($certs,true)))throw new RuntimeException('Firebase HTTPS failed');
         $result=['php'=>PHP_VERSION,'database'=>$p->query('SELECT DATABASE()')->fetchColumn(),'tables'=>$tables,'missing_auto_increment'=>$missing,'firebase_https'=>true,'service_account_readable'=>true];
-        if($result['database']!=='food_delivery_app'||$tables!==32||$missing)throw new RuntimeException('Database mismatch');
+        if($result['database']!=='food_delivery_app'||$tables<32||$missing)throw new RuntimeException('Database mismatch');
         echo json_encode($result,JSON_UNESCAPED_SLASHES).PHP_EOL;
     }catch(Throwable $e){echo 'Preflight failed: '.get_class($e).' code '.$e->getCode().PHP_EOL;exit(1);}
     '''

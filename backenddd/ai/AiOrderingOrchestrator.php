@@ -50,34 +50,68 @@ final class AiOrderingOrchestrator {
         );
     }
 
-    /** Parse Vietnamese cardinal numbers ("một/1", "hai/2", ..., "chục/10", "2x"). */
+    /** Parse Vietnamese cardinal numbers ("một/1", "hai/2", ..., "chục/10", "2x"), respecting self-corrections. */
     public static function extractQuantity(string $message): ?int {
         $q = FoodHubKnowledgeBase::expandVietnamese($message);
-        // Multiplier shorthand like "1x Mâm khai vị", "2x Trà sữa"
-        if (preg_match('/\b(\d{1,2})\s*x\b/u', $q, $mx)) {
-            $nx = (int)$mx[1];
-            if ($nx >= 1 && $nx <= 50) return $nx;
-        }
-        // Explicit digits before classifiers
-        if (preg_match('/\b(\d{1,2})\s*(?:phan|suat|ly|coc|to|bat|dia|o|cai|hop|chiec|mieng|xien|chai|lon|khay|chen)\b/u', $q, $m)) {
-            $n = (int)$m[1];
-            if ($n >= 1 && $n <= 50) return $n;
-        }
-        if (preg_match('/\b(?:them|lay|dat|mua|cho\s+(?:anh|chi|em|minh|toi))\s+(\d{1,2})\b(?!\s*(?:k|nghin|ngan|d|dong|vnd|km|phut|sao))/u', $q, $m)) {
-            $n = (int)$m[1];
-            if ($n >= 1 && $n <= 50) return $n;
-        }
         $wordMap = [
             'mot' => 1, 'hai' => 2, 'ba' => 3, 'bon' => 4, 'tu' => 4,
             'nam' => 5, 'sau' => 6, 'bay' => 7, 'tam' => 8, 'chin' => 9,
             'muoi' => 10, 'chuc' => 10,
         ];
+        $wordPat = implode('|', array_keys($wordMap));
+        $unitPat = 'phan|suat|ly|coc|to|bat|dia|o|cai|hop|chiec|mieng|xien|chai|lon|khay|chen';
+
+        // 1. Self-correction priority: "không phải 2 phần, 1 phần thôi" / "đổi thành 2 phần" / "chỉnh thành 3 phần" / "chỉ lấy 1 phần"
+        if (preg_match('/(?:khong phai[^,;.]*[,;]\s*|doi\s+(?:thanh|sang|lai)\s+|chinh\s+(?:thanh|lai)\s+|sua\s+(?:thanh|lai)\s+|chi\s+(?:lay|dat)\s+)(\d{1,2}|' . $wordPat . ')\s*(?:' . $unitPat . ')?\b/u', $q, $mc)) {
+            $raw = $mc[1];
+            $val = ctype_digit($raw) ? (int)$raw : ($wordMap[$raw] ?? 0);
+            if ($val >= 1 && $val <= 50) return $val;
+        }
+        // "1 phần thôi" / "một phần thôi" when preceded by negation/correction
+        if (preg_match('/\b(khong phai|nham|sua lai)\b/u', $q)
+            && preg_match('/\b(\d{1,2}|' . $wordPat . ')\s*(?:' . $unitPat . ')\s*(?:thoi|nha|nhe|di)?\s*[.! ]*$/u', $q, $mt)
+        ) {
+            $raw = $mt[1];
+            $val = ctype_digit($raw) ? (int)$raw : ($wordMap[$raw] ?? 0);
+            if ($val >= 1 && $val <= 50) return $val;
+        }
+
+        // 2. Multiplier shorthand like "1x Mâm khai vị", "2x Trà sữa"
+        if (preg_match('/\b(\d{1,2})\s*x\b/u', $q, $mx)) {
+            $nx = (int)$mx[1];
+            if ($nx >= 1 && $nx <= 50) return $nx;
+        }
+        // 3. Explicit digits before classifiers
+        if (preg_match('/\b(\d{1,2})\s*(?:' . $unitPat . ')\b/u', $q, $m)) {
+            $n = (int)$m[1];
+            if ($n >= 1 && $n <= 50) return $n;
+        }
+        if (preg_match('/\b(?:them|lay|dat|mua|cho\s+(?:anh|chi|em|minh|toi|tui))\s+(\d{1,2})\b(?!\s*(?:k|nghin|ngan|d|dong|vnd|km|phut|sao))/u', $q, $m)) {
+            $n = (int)$m[1];
+            if ($n >= 1 && $n <= 50) return $n;
+        }
         foreach ($wordMap as $word => $val) {
-            if (preg_match('/\b' . $word . '\s+(?:phan|suat|ly|coc|to|bat|dia|o|cai|hop|chiec|mieng|xien|chai|lon|khay|chen)\b/u', $q)) {
+            if (preg_match('/\b' . $word . '\s+(?:' . $unitPat . ')\b/u', $q)) {
                 return $val;
             }
         }
         return null;
+    }
+
+    /** Extract inline budget constraint & scope (food vs total including shipping). */
+    public static function extractBudgetCue(string $message): ?array {
+        $q = FoodHubKnowledgeBase::expandVietnamese($message);
+        if (!preg_match('/\b(?:duoi|toi da|tam|khoang|khong qua|<=)\s*(\d+(?:[.,]\d+)*)\s*(trieu|tr|k|nghin|ngan|d|dong|vnd)\b/u', $q, $m)) {
+            return null;
+        }
+        $numStr = preg_match('/^\d{1,3}(?:[.,]\d{3})+$/', $m[1])
+            ? str_replace([',', '.'], '', $m[1])
+            : str_replace(',', '.', $m[1]);
+        $factor = in_array($m[2], ['trieu', 'tr'], true) ? 1000000 : (in_array($m[2], ['k', 'nghin', 'ngan'], true) ? 1000 : 1);
+        $vnd = (int)round((float)$numStr * $factor);
+        if ($vnd < 1000 || $vnd > 10000000) return null;
+        $includesDelivery = (bool)preg_match('/\b(tong\s*(?:ca\s*)?ship|ca\s*(?:phi\s*)?(?:ship|giao)|gom\s*(?:ca\s*)?(?:phi\s*)?(?:ship|giao)|tinh\s*ca\s*(?:phi\s*)?(?:ship|giao)|bao\s*gom\s*(?:phi\s*)?(?:ship|giao))\b/u', $q);
+        return ['budgetVnd' => $vnd, 'scope' => $includesDelivery ? 'total' : 'food'];
     }
 
     /** Extract option/size/topping & kitchen note entities from Vietnamese text. */
@@ -98,10 +132,10 @@ final class AiOrderingOrchestrator {
         }
 
         $notePatterns = [
-            '/\b(it da|khong da|nhieu da|da rieng)\b/u' => ['it da' => 'ít đá', 'khong da' => 'không đá', 'nhieu da' => 'nhiều đá', 'da rieng' => 'để đá riêng'],
-            '/\b(it duong|khong duong|ngot vua|it ngot)\b/u' => ['it duong' => 'ít đường', 'khong duong' => 'không đường', 'ngot vua' => 'ngọt vừa', 'it ngot' => 'ít ngọt'],
-            '/\b(khong hanh|bo hanh|nhieu hanh|khong ngo)\b/u' => ['khong hanh' => 'không hành', 'bo hanh' => 'bỏ hành', 'nhieu hanh' => 'nhiều hành', 'khong ngo' => 'không ngò'],
-            '/\b(it cay|khong cay|khong ot|cay vua|them ot)\b/u' => ['it cay' => 'ít cay', 'khong cay' => 'không cay', 'khong ot' => 'không ớt', 'cay vua' => 'cay vừa', 'them ot' => 'thêm ớt'],
+            '/\b(it da|khong da|dung bo da|dung cho da|nhieu da|da rieng)\b/u' => ['it da' => 'ít đá', 'khong da' => 'không đá', 'dung bo da' => 'không đá', 'dung cho da' => 'không đá', 'nhieu da' => 'nhiều đá', 'da rieng' => 'để đá riêng'],
+            '/\b(it duong|khong duong|ngot vua|it ngot|dung ngot)\b/u' => ['it duong' => 'ít đường', 'khong duong' => 'không đường', 'ngot vua' => 'ngọt vừa', 'it ngot' => 'ít ngọt', 'dung ngot' => 'ít ngọt'],
+            '/\b(khong hanh|bo hanh|dung bo hanh|nhieu hanh|khong ngo)\b/u' => ['khong hanh' => 'không hành', 'bo hanh' => 'bỏ hành', 'dung bo hanh' => 'không hành', 'nhieu hanh' => 'nhiều hành', 'khong ngo' => 'không ngò'],
+            '/\b(it cay|khong cay|dung cay|khong an cay|khong ot|dung bo ot|dung cho ot|cay vua|them ot)\b/u' => ['it cay' => 'ít cay', 'khong cay' => 'không cay', 'dung cay' => 'không cay', 'khong an cay' => 'không cay', 'khong ot' => 'không ớt', 'dung bo ot' => 'không ớt', 'dung cho ot' => 'không ớt', 'cay vua' => 'cay vừa', 'them ot' => 'thêm ớt'],
             '/\b(de rieng nuoc(?:\s+dung|\s+leo|\s+mam|\s+cham)?|xin them dua|khong lay dua|nhieu rau)\b/u' => [],
         ];
         foreach ($notePatterns as $regex => $canonMap) {
@@ -157,7 +191,7 @@ final class AiOrderingOrchestrator {
     /** Extract address selection cue ("nhà", "công ty", "văn phòng", "địa chỉ cũ", "mặc định"). */
     public static function extractAddressCue(string $message): ?string {
         $q = FoodHubKnowledgeBase::expandVietnamese($message);
-        if (preg_match('/\b(?:giao|chuyen|doi)\s*(?:ve|qua|den|toi|sang)?\s*(nha(?:\s+rieng)?|cong ty|van phong|truong|ky tuc xa|dia chi cu|dia chi mac dinh|cho cu)\b/u', $q, $m)) {
+        if (preg_match('/\b(?:giao|chuyen|doi)(?:\s+dia\s+chi)?(?:\s+giao)?\s*(?:ve|qua|den|toi|sang)?\s*(nha(?:\s+rieng)?|cong ty|van phong|truong|ky tuc xa|dia chi cu|dia chi mac dinh|cho cu)\b/u', $q, $m)) {
             return trim($m[1]);
         }
         if (preg_match('/\b(?:dia chi)\s+(nha(?:\s+rieng)?|cong ty|van phong)\b/u', $q, $m)) {
@@ -316,8 +350,8 @@ final class AiOrderingOrchestrator {
             return true;
         }
 
-        // Explicit ordering trigger verbs (including "Chọn đặt ..." from recommendation cards!)
-        if (preg_match('/\b(chon dat|dat cho|dat giup|dat dum|dat luon|dat ngay|dat mon|muon dat|len don|chot don|mua cho|mua giup|lay cho\s+(?:anh|chi|em|minh|toi|tui)|goi cho\s+(?:anh|chi|em|minh|toi|tui)|dat\s+(?:tui|minh|anh|chi|em|toi)\s+(?:\d+|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)|dat\s+(?:mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi|\d+)\s*(?:x|phan|suat|ly|coc|to|bat|dia|o|cai))\b/u', $q)) {
+        // Explicit ordering trigger verbs (including "Chọn đặt ...", "Cho tui 2 phần như hồi nãy...")
+        if (preg_match('/\b(chon dat|dat cho|dat giup|dat dum|dat luon|dat ngay|dat mon|muon dat|len don|chot don|mua cho|mua giup|lay cho\s+(?:anh|chi|em|minh|toi|tui)|goi cho\s+(?:anh|chi|em|minh|toi|tui)|cho\s+(?:anh|chi|em|minh|toi|tui)\s+(?:\d+|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)\s*(?:x|phan|suat|ly|coc|to|bat|dia|o|cai)|dat\s+(?:tui|minh|anh|chi|em|toi)\s+(?:\d+|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)|dat\s+(?:mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi|\d+)\s*(?:x|phan|suat|ly|coc|to|bat|dia|o|cai))\b/u', $q)) {
             return true;
         }
         if (preg_match('/\b(dat giup duoc khong|co dat duoc khong|them vao don|bo vao gio nhap)\b/u', $q)) {
@@ -325,8 +359,9 @@ final class AiOrderingOrchestrator {
         }
         // Selecting a dish from the previous AI recommendation turn to order
         $lastTurn = !empty($input['history']) ? end($input['history']) : null;
-        $hasRecentDishRefs = is_array($lastTurn) && !empty($lastTurn['dishIds']);
-        if ($hasRecentDishRefs && preg_match('/\b(lay mon|chon mon|chot mon|lay cai|lay phan|lay ly|lay to)\s*(?:hoi nay|vua nay|dau tien|thu nhat|thu hai|thu 2|so 1|so 2|do|nay)\b/u', $q)) {
+        $hasRecentDishRefs = (is_array($lastTurn) && !empty($lastTurn['dishIds']))
+            || !empty($input['summary']['activeDishIds']);
+        if ($hasRecentDishRefs && preg_match('/\b(lay mon|chon mon|chot mon|lay cai|lay phan|lay ly|lay to|nhu hoi nay|giong hoi nay|mon hoi nay|mon vua nay)\b/u', $q)) {
             return true;
         }
 
@@ -335,7 +370,7 @@ final class AiOrderingOrchestrator {
             if (self::isAcceptUpsellIntent($q) || self::extractScheduleCue($text) !== null) {
                 return true;
             }
-            if (preg_match('/\b(them|bot|tang|giam|doi sang|khong an.*nua|bo mon|xoa mon|bo hanh|it da|khong cay|giao ve|giao qua|dia chi|voucher|ma giam|code giam|tien mat|cod|payos|chuyen khoan|momo|hen gio|hen giao|giao luc|giao ngay|tong bao nhieu|het bao nhieu|bao lau co do|bao lau toi|xac nhan|chot|dat di|ok dat|u dat|thoi huy|khong dat nua|huy don nhap|xem lai don)\b/u', $q)) {
+            if (preg_match('/\b(them|bot|tang|giam|doi sang|doi thanh|chinh lai|sua lai|khong phai|a nham|nham roi|khong an.*nua|khong lay.*nua|bo mon|xoa mon|bo hanh|it da|khong cay|dung cay|giao ve|giao qua|dia chi|voucher|ma giam|code giam|tien mat|cod|payos|chuyen khoan|momo|hen gio|hen giao|giao luc|giao ngay|tong bao nhieu|het bao nhieu|bao lau co do|bao lau toi|xac nhan|chot|dat di|ok dat|u dat|thoi huy|khong dat nua|huy don nhap|xem lai don)\b/u', $q)) {
                 return true;
             }
             if ($activeDraft['state'] === AiOrderDraftService::STATE_FOOD_SELECTION) {
@@ -787,10 +822,61 @@ final class AiOrderingOrchestrator {
 
         $customization = self::extractItemCustomization($message);
         $extractedQty = self::extractQuantity($message);
+        $budgetCue = self::extractBudgetCue($message);
+        $customization['budgetCue'] = $budgetCue;
 
-        // 4. Quantity / Note modification on existing draft item ("cho anh thêm 1 phần nữa", "bỏ hành giúp anh")
+        // 4. Quantity / Self-Correction / Negated Removal / Multi-Intent modification on existing draft item
         if ($draft['items']) {
             $lastItem = end($draft['items']);
+            $isSwapDish = (bool)preg_match('/\b(doi sang|doi qua|thay bang)\b/u', $q);
+
+            // 4a. Negated item removal ("thôi không lấy món đó nữa", "bỏ món đó đi", "xóa món đó")
+            if (!$isSwapDish && preg_match('/\b(khong lay|bo|xoa|khong an)\s+(?:mon|cai|phan)\s*(?:do|nay|vua nay|hoi nay)?\s*(?:nua|di|nha|nhe)?\b/u', $q)) {
+                $removedName = (string)($lastItem['name'] ?? 'món vừa chọn');
+                $draft = AiOrderDraftService::modifyItemQuantity($pdo, $userId, $draft['draftId'], (string)$lastItem['lineId'], 0, null, $now);
+                if (empty($draft['items'])) {
+                    return self::buildResponse(
+                        'Dạ em đã bỏ món ' . $removedName . ' khỏi đơn nháp rồi ạ. ' . ucfirst($pronoun) . ' muốn chọn món khác thì nhắn em nhé!',
+                        'ordering',
+                        $draft,
+                        null,
+                        [],
+                        $baseFee
+                    );
+                }
+                $quoteBundle = AiOrderDraftService::buildAndPersistQuote($pdo, $config, $userId, $draft['draftId'], $now);
+                return self::buildResponse(
+                    self::formatQuoteMessage($quoteBundle, $pronoun, array_merge($notices, ['Đã bỏ ' . $removedName . ' khỏi đơn nháp.'])),
+                    'ordering_quote',
+                    $quoteBundle['draft'],
+                    $quoteBundle,
+                    [],
+                    $baseFee
+                );
+            }
+
+            // 4b. Explicit quantity self-correction or direct quantity change ("không phải hai phần, một phần thôi", "đổi thành 2 phần, không hành, giao về công ty...")
+            $isQtySelfCorrection = $extractedQty !== null && !$isSwapDish && (bool)preg_match(
+                '/\b(khong phai|a nham|nham roi|doi thanh|chinh thanh|chinh lai|sua thanh|sua lai|chi lay|thoi\s*[.! ]*$)\b/u',
+                $q
+            );
+            if ($isQtySelfCorrection) {
+                $mergedNote = $customization['note'] !== ''
+                    ? trim($lastItem['note'] !== '' ? ($lastItem['note'] . ', ' . $customization['note']) : $customization['note'])
+                    : null;
+                $draft = AiOrderDraftService::modifyItemQuantity($pdo, $userId, $draft['draftId'], (string)$lastItem['lineId'], $extractedQty, $mergedNote, $now);
+                $notices[] = 'Đã chỉnh ' . $lastItem['name'] . ' thành ' . $extractedQty . ' phần' . ($customization['note'] !== '' ? (' (ghi chú: ' . $customization['note'] . ')') : '') . '.';
+                $quoteBundle = AiOrderDraftService::buildAndPersistQuote($pdo, $config, $userId, $draft['draftId'], $now);
+                return self::buildResponse(
+                    self::formatQuoteMessage($quoteBundle, $pronoun, $notices),
+                    'ordering_quote',
+                    $quoteBundle['draft'],
+                    $quoteBundle,
+                    [],
+                    $baseFee
+                );
+            }
+
             if (preg_match('/\b(?:cho\s+(?:anh|chi|em|minh|tui)\s+)?them\s+(\d+|mot|hai|ba)\s*(?:phan|suat|ly|coc|to|bat|dia|o|cai)?\s*nua\b/u', $q)) {
                 $delta = $extractedQty ?? 1;
                 $newQty = ((int)$lastItem['quantity']) + $delta;
@@ -829,10 +915,19 @@ final class AiOrderingOrchestrator {
             ) && !preg_match('/\b(doi sang|khong an.*nua|dat them|goi them)\b/u', $q);
 
             if ($isPureDraftQueryOrUpdate) {
-                if ($customization['note'] !== '') {
-                    $mergedNote = trim($lastItem['note'] !== '' ? ($lastItem['note'] . ', ' . $customization['note']) : $customization['note']);
-                    $draft = AiOrderDraftService::modifyItemQuantity($pdo, $userId, $draft['draftId'], (string)$lastItem['lineId'], (int)$lastItem['quantity'], $mergedNote, $now);
-                    $notices[] = 'Em đã ghi chú "' . $customization['note'] . '" vào món ' . $lastItem['name'] . ' (việc điều chỉnh cụ thể sẽ tùy bếp nhà hàng hỗ trợ ạ).';
+                $targetQty = (int)$lastItem['quantity'];
+                if ($extractedQty !== null && $extractedQty !== $targetQty) {
+                    $targetQty = $extractedQty;
+                    $notices[] = 'Đã cập nhật ' . $lastItem['name'] . ' thành ' . $targetQty . ' phần.';
+                }
+                if ($customization['note'] !== '' || $targetQty !== (int)$lastItem['quantity']) {
+                    $mergedNote = $customization['note'] !== ''
+                        ? trim($lastItem['note'] !== '' ? ($lastItem['note'] . ', ' . $customization['note']) : $customization['note'])
+                        : null;
+                    $draft = AiOrderDraftService::modifyItemQuantity($pdo, $userId, $draft['draftId'], (string)$lastItem['lineId'], $targetQty, $mergedNote, $now);
+                    if ($customization['note'] !== '') {
+                        $notices[] = 'Em đã ghi chú "' . $customization['note'] . '" vào món ' . $lastItem['name'] . ' (việc điều chỉnh cụ thể sẽ tùy bếp nhà hàng hỗ trợ ạ).';
+                    }
                 }
                 $quoteBundle = AiOrderDraftService::buildAndPersistQuote($pdo, $config, $userId, $draft['draftId'], $now);
 
@@ -855,11 +950,14 @@ final class AiOrderingOrchestrator {
             }
         }
 
-        // 5. Resolve Dish Reference from History ("lấy món hồi nãy", "món đầu tiên", "món thứ 2")
+        // 5. Resolve Dish Reference from History OR Structured Working Memory ("như hồi nãy", "món đầu tiên", "món thứ 2")
         $replaceExistingItems = (bool)preg_match('/\b(thoi.*khong an.*nua|doi sang|doi qua|thay bang)\b/u', $q);
         $lastTurn = !empty($history) ? end($history) : null;
-        $priorDishIds = is_array($lastTurn) ? array_values($lastTurn['dishIds'] ?? []) : [];
+        $priorDishIds = is_array($lastTurn) && !empty($lastTurn['dishIds'])
+            ? array_values($lastTurn['dishIds'])
+            : (is_array($summary['activeDishIds'] ?? null) ? array_values($summary['activeDishIds']) : []);
 
+        $asksForPriorDishRef = (bool)preg_match('/\b(nhu hoi nay|giong hoi nay|mon hoi nay|mon vua nay|mon do|mon nay|mon dau tien|mon thu nhat|mon thu hai|mon thu 2|mon thu ba|mon thu 3)\b/u', $q);
         $referencedDishId = null;
         if ($priorDishIds) {
             if (preg_match('/\b(mon dau tien|mon thu nhat|mon so 1|cai dau tien|phan dau)\b/u', $q)) {
@@ -868,9 +966,26 @@ final class AiOrderingOrchestrator {
                 $referencedDishId = (int)$priorDishIds[1];
             } elseif (isset($priorDishIds[2]) && preg_match('/\b(mon thu ba|mon thu 3|mon so 3|cai thu 3)\b/u', $q)) {
                 $referencedDishId = (int)$priorDishIds[2];
-            } elseif (count($priorDishIds) === 1 && preg_match('/\b(mon hoi nay|mon vua nay|mon do|mon nay|lay luon)\b/u', $q)) {
+            } elseif (count($priorDishIds) === 1 && preg_match('/\b(nhu hoi nay|giong hoi nay|mon hoi nay|mon vua nay|mon do|mon nay|lay luon)\b/u', $q)) {
                 $referencedDishId = (int)$priorDishIds[0];
             }
+        } elseif ($asksForPriorDishRef) {
+            // Unresolved reference (no prior dish in history/memory) -> ask 1 short focused clarification preserving already-captured constraints!
+            $kept = [];
+            if ($extractedQty !== null) $kept[] = $extractedQty . ' phần';
+            if ($customization['note'] !== '') $kept[] = $customization['note'];
+            if ($budgetCue !== null) {
+                $kept[] = ($budgetCue['scope'] === 'total' ? 'tổng cả ship dưới ' : 'tiền món dưới ') . AiOrderDraftService::moneyVnd($budgetCue['budgetVnd']);
+            }
+            $keptSummary = $kept ? (' (em đã nhớ: ' . implode(', ', $kept) . ')') : '';
+            return self::buildResponse(
+                'Dạ em chưa thấy món ' . $pronoun . ' nhắc ở lượt trước' . $keptSummary . '. ' . ucfirst($pronoun) . ' nhắn giúp em tên món muốn đặt để em kiểm tra giá và lên báo giá ngay nhé!',
+                'ordering_clarify',
+                $draft,
+                null,
+                [],
+                $baseFee
+            );
         }
 
         if ($referencedDishId !== null && $referencedDishId > 0) {
@@ -890,10 +1005,13 @@ final class AiOrderingOrchestrator {
             );
         }
 
-        // 6. Food Search & Disambiguation from Natural Text
+        // 6. Food Search & Disambiguation from Natural Text (respects "quán hồi nãy" from structured memory!)
         $stores = MenuKnowledge::stores($pdo, 10000000);
         $mentionedStores = MenuKnowledge::mentionedStores($message, $stores);
         $scopedStoreId = count($mentionedStores) === 1 ? (string)$mentionedStores[0]['id'] : null;
+        if ($scopedStoreId === null && preg_match('/\b(quan hoi nay|quan vua nay|quan do|quan nay)\b/u', $q) && !empty($summary['activeStoreId'])) {
+            $scopedStoreId = (string)$summary['activeStoreId'];
+        }
 
         $foodQuery = self::cleanFoodQuery($message);
         foreach ($mentionedStores as $st) {
@@ -1112,6 +1230,38 @@ final class AiOrderingOrchestrator {
         }
 
         $quoteBundle = AiOrderDraftService::buildAndPersistQuote($pdo, $config, $userId, $targetDraftId, $now);
+
+        // Verify explicit inline budget constraint (food-only OR total including shipping)
+        $budgetCue = is_array($customization['budgetCue'] ?? null) ? $customization['budgetCue'] : null;
+        if ($budgetCue !== null && is_array($quoteBundle['quote'] ?? null)) {
+            $qData = $quoteBundle['quote'];
+            $capVnd = (int)$budgetCue['budgetVnd'];
+            $isTotalScope = ($budgetCue['scope'] ?? 'food') === 'total';
+            $measured = $isTotalScope ? (int)($qData['total'] ?? 0) : (int)($qData['subtotal'] ?? 0);
+            $scopeLabel = $isTotalScope ? 'tổng cả phí giao' : 'tiền món';
+            if ($measured > $capVnd) {
+                $diff = $measured - $capVnd;
+                $altHint = '';
+                if ($quantity > 1 && !empty($qData['items'][0])) {
+                    $unitPrice = (int)($qData['items'][0]['unitPriceVnd'] ?? 0);
+                    $delivFee = (int)($qData['deliveryFee'] ?? 0);
+                    $onePortionTotal = $unitPrice + ($isTotalScope ? $delivFee : 0);
+                    if ($unitPrice > 0 && $onePortionTotal <= $capVnd) {
+                        $altHint = ' Nếu giảm xuống 1 phần thì ' . $scopeLabel . ' chỉ còn '
+                            . AiOrderDraftService::moneyVnd($onePortionTotal) . ', vừa trong ngân sách '
+                            . AiOrderDraftService::moneyVnd($capVnd) . ' ạ.';
+                    }
+                }
+                $notices[] = 'Lưu ý ngân sách: ' . $quantity . ' phần hiện có ' . $scopeLabel . ' là '
+                    . AiOrderDraftService::moneyVnd($measured) . ' (vượt mức '
+                    . AiOrderDraftService::moneyVnd($capVnd) . ' thêm ' . AiOrderDraftService::moneyVnd($diff) . ').'
+                    . $altHint . ' ' . ucfirst($pronoun) . ' muốn giữ nguyên, giảm xuống 1 phần hay đổi món khác ạ?';
+            } else {
+                $notices[] = ucfirst($scopeLabel) . ' ' . AiOrderDraftService::moneyVnd($measured)
+                    . ' nằm trong ngân sách ' . AiOrderDraftService::moneyVnd($capVnd) . ' của ' . $pronoun . '.';
+            }
+        }
+
         return self::buildResponse(
             self::formatQuoteMessage($quoteBundle, $pronoun, $notices),
             'ordering_quote',

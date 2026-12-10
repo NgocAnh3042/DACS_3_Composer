@@ -25,10 +25,12 @@ fun ItemsBillCard(
     totalPrice: Double,
     shippingFee: Double,
     paymentMethod: String,
+    driverEarning: Double = kotlin.math.round(shippingFee * 0.85),
     modifier: Modifier = Modifier
 ) {
     val localeVN = remember { Locale("vi", "VN") }
     val totalDishPrice = remember(totalPrice, shippingFee) { (totalPrice - shippingFee).coerceAtLeast(0.0) }
+    val isPrepaid = remember(paymentMethod) { paymentMethod.uppercase() in setOf("ONLINE", "PAYOS") }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -49,8 +51,8 @@ fun ItemsBillCard(
                     color = Color(0xFF111827)
                 )
                 
-                val methodLabel = if (paymentMethod == "ONLINE") "ĐÃ THANH TOÁN" else "THU TIỀN MẶT"
-                val methodColor = if (paymentMethod == "ONLINE") Color(0xFF2ECC71) else Color(0xFFEF4444)
+                val methodLabel = if (isPrepaid) "ĐÃ CHUYỂN KHOẢN" else "THU HỘ COD"
+                val methodColor = if (isPrepaid) Color(0xFF15803D) else Color(0xFFC2410C)
                 
                 Surface(
                     color = methodColor.copy(alpha = 0.1f),
@@ -97,8 +99,13 @@ fun ItemsBillCard(
             }
 
             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(text = "Phí vận chuyển", fontSize = 13.sp, color = Color(0xFF6B7280))
-                Text(text = "${String.format(localeVN, "%,.0f", shippingFee)}đ", fontSize = 13.sp, color = Color(0xFF2563EB), fontWeight = FontWeight.Medium)
+                Text(text = "Phí giao hàng khách trả", fontSize = 13.sp, color = Color(0xFF6B7280))
+                Text(text = "${String.format(localeVN, "%,.0f", shippingFee)}đ", fontSize = 13.sp, color = Color(0xFF374151), fontWeight = FontWeight.Medium)
+            }
+
+            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(text = "Tiền Shipper thực nhận (85%)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2159BC))
+                Text(text = "+${String.format(localeVN, "%,.0f", driverEarning)}đ", fontSize = 14.sp, color = Color(0xFF2159BC), fontWeight = FontWeight.ExtraBold)
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -110,13 +117,13 @@ fun ItemsBillCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val bottomLabel = if (paymentMethod == "ONLINE") "Đã trả trực tuyến" else "Tổng cộng cần thu"
+                val bottomLabel = if (isPrepaid) "Đã chuyển khoản (Thu hộ 0đ)" else "Tiền mặt cần thu hộ (COD)"
                 Text(text = bottomLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF111827))
                 Text(
-                    text = "${String.format(localeVN, "%,.0f", totalPrice)}đ",
+                    text = if (isPrepaid) "0đ" else "${String.format(localeVN, "%,.0f", totalPrice)}đ",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = if (paymentMethod == "ONLINE") Color(0xFF2ECC71) else Color(0xFFEF4444)
+                    color = if (isPrepaid) Color(0xFF15803D) else Color(0xFFC2410C)
                 )
             }
         }
