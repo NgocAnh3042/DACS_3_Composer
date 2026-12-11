@@ -17,7 +17,9 @@ public final class ManagementDtos {
             @Size(max=32) String openTime, @Size(max=32) String closeTime,
             @Size(max=1024) String coverImage, @Size(max=1024) String avatarUrl,
             Boolean isOpen, Boolean orderNotify, Boolean soundNotify, Boolean pushNotify,
-            Boolean emailNotify, Boolean promoNotify, BigDecimal latitude, BigDecimal longitude) { }
+            Boolean emailNotify, Boolean promoNotify, BigDecimal latitude, BigDecimal longitude,
+            Integer avgPrepMinutes, String closedUntil, String closureReason,
+            List<com.example.backend.sellerops.SellerOpsDtos.WeeklyHourRequest> weeklyHours) { }
 
     public record StoreMine(String id, String name, double rating, String address, String deliveryTime,
             String distance, String description, String coverImage, String avatarUrl, String email,

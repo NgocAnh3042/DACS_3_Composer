@@ -15,13 +15,21 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CatalogManagementService {
     private final ManagementRepository repository;
-    public CatalogManagementService(ManagementRepository repository){this.repository=repository;}
+    private final com.example.backend.sellerops.StoreOpsService storeOpsService;
+    public CatalogManagementService(ManagementRepository repository, com.example.backend.sellerops.StoreOpsService storeOpsService){this.repository=repository;this.storeOpsService=storeOpsService;}
 
     @Transactional public StoreMine storeMine(FirebasePrincipal p,String method,StoreRequest request){
-        requireRole(p,"seller","admin");StoreRequest r=request==null?new StoreRequest(null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null):request;
+        requireRole(p,"seller","admin");StoreRequest r=request==null?new StoreRequest(null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null):request;
         validateStore(r);StoreMine current=repository.mine(p.userId());
         if("POST".equals(method)){if(current==null)repository.createStore(p.userId(),p.email(),r);}
-        else {if(current==null)throw new ApiException(HttpStatus.NOT_FOUND,"Tài khoản chưa có cửa hàng");repository.updateStore(p.userId(),r);}
+        else {
+            if(current==null)throw new ApiException(HttpStatus.NOT_FOUND,"Tài khoản chưa có cửa hàng");
+            repository.updateStore(p.userId(),r);
+            if(r.avgPrepMinutes()!=null||r.closedUntil()!=null||r.weeklyHours()!=null){
+                storeOpsService.saveStoreSchedule(p,Long.parseLong(current.id()),
+                        new com.example.backend.sellerops.SellerOpsDtos.StoreScheduleRequest(r.avgPrepMinutes(),r.closedUntil(),r.closureReason(),r.weeklyHours()));
+            }
+        }
         return repository.mine(p.userId());
     }
 
