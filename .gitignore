@@ -22,5 +22,6 @@ backend/.gradle-task/
 backend/build/
 backend/.gradle/
 backend/.idea/
+backend/db/tools/
 .idea/
 *.drawio.bkp
