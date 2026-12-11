@@ -40,3 +40,5 @@ foodhub:
   payos:
     web-return-url: ${PAYOS_WEB_RETURN_URL:}
     web-cancel-url: ${PAYOS_WEB_CANCEL_URL:}
+  otp:
+    secret: ${OTP_SECRET:}
