@@ -23,5 +23,6 @@ backend/build/
 backend/.gradle/
 backend/.idea/
 backend/db/tools/
+.env.local
 .idea/
 *.drawio.bkp
