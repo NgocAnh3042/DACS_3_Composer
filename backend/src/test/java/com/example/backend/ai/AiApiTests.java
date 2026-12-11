@@ -413,5 +413,27 @@ class AiApiTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.source").value("fallback"))
                 .andExpect(jsonPath("$.data.recommendations[0].dish.id").value("101"));
+
+        // 5. Vision provider trả lỗi (vd sai model 404 / timeout) -> không trả 500, fallback theo text kèm warning
+        mealAdvisorService.clearRateLimitsForTest();
+        when(llmClient.isConfigured()).thenReturn(true);
+        when(llmClient.analyzeImageJson(anyString(), anyString(), anyString(), anyInt()))
+                .thenThrow(new com.example.backend.api.ApiException(
+                        org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                        "vision_http_404",
+                        "Model not found"));
+        mvc.perform(post("/api/ai/meal-advisor")
+                        .header("Authorization", "Bearer " + CUST2_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "message": "Tìm phở bò giúp mình",
+                                  "imageUrl": "https://res.cloudinary.com/demo/image/upload/pho.jpg"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.source").value("fallback"))
+                .andExpect(jsonPath("$.data.warning").value("Vision fallback (vision_http_404)"))
+                .andExpect(jsonPath("$.data.recommendations[0].dish.id").value("101"));
     }
 }

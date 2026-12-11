@@ -22,6 +22,16 @@ Configure values through process environment variables. Do not place credentials
 | `PAYOS_CANCEL_URL` | For PayOS mobile | Deep-link cancel URL used by mobile (`platform="mobile"` or omitted). |
 | `PAYOS_WEB_RETURN_URL` | For PayOS web | Server-configured HTTPS return URL on Laravel web used when `platform="web"`. |
 | `PAYOS_WEB_CANCEL_URL` | For PayOS web | Server-configured HTTPS cancel URL on Laravel web used when `platform="web"`. |
+| `OTP_SECRET` | For Delivery OTP | Random 64-char hex secret for HMAC-SHA256 delivery OTPs. No weak default in production. |
+| `AI_PROVIDER` | No | `groq` (default) or `gemini`. |
+| `GROQ_API_KEY` | For AI Advisor | Groq API key; if empty, `/api/ai/meal-advisor` returns 503 `provider_unconfigured`. |
+| `GROQ_MODEL` | No | Default `openai/gpt-oss-120b`. Verify active model IDs at `https://console.groq.com/docs/models`. |
+| `AI_VISION_MODEL` | No | Default `qwen/qwen3.8-27b`. **Must verify** active Vision model ID at `https://console.groq.com/docs/models`. |
+| `GEMINI_API_KEY` | For Gemini AI | Optional fallback/primary Gemini API key. |
+| `GEMINI_MODEL` | No | Default `gemini-2.5-flash`. |
+| `AI_TIMEOUT_MS` | No | LLM HTTP timeout in ms (`1500..20000`), default `8000`. |
+
+> **Lưu ý về AI Model:** Trước khi deploy lên Render, hãy kiểm tra danh sách model đang hoạt động tại `https://console.groq.com/docs/models` (đặc biệt là `AI_VISION_MODEL` và `GROQ_MODEL`). Nếu model Vision gặp lỗi hoặc chưa cấu hình khóa AI, `/api/ai/meal-advisor` sẽ tự động fallback sang gợi ý theo text (không trả 500).
 
 The application builds a temporary PKCS12 trust store from the configured CA PEM and forces MySQL Connector/J to use `sslMode=VERIFY_IDENTITY`. HikariCP is limited to five connections, a five-minute max lifetime, a ten-second connection timeout, and initializes the DB session in `+07:00`. The CA file is copied from `backenddd/certs/isrgrootx1.pem` into this module's `certs/` directory.
 

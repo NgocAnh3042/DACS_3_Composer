@@ -172,18 +172,17 @@ public class MealAdvisorService {
                     providerMs = elapsedMs(visStart);
                     providerError = true;
                     fallbackReason = ex.getCode();
-                    if (!matched.isEmpty()) {
-                        List<Map<String, Object>> fbRecs = buildFallbackRecommendations(matched, budgetScope);
-                        source = "fallback";
-                        taskOutcome = "fallback";
-                        Map<String, Object> out = buildBaseAdvice(
-                                "AI nhận diện ảnh đang bận, mình gợi ý nhanh theo ghi chú của bạn:",
-                                message, budget, budgetScope, candidates.size() < 5,
-                                fbRecs, source, "recommend", messageId);
-                        return new AdvisorResult(out, elapsedMs(startNs), providerMs);
-                    }
-                    taskOutcome = "error";
-                    throw ex;
+                    List<Map<String, Object>> fbRecs = buildFallbackRecommendations(matched, budgetScope);
+                    source = "fallback";
+                    taskOutcome = "fallback";
+                    String fbMsg = fbRecs.isEmpty()
+                            ? "Không thể phân tích ảnh lúc này và hiện chưa có món phù hợp ngân sách bạn chọn. Bạn thử nhắn tên món hoặc tăng ngân sách nhé."
+                            : "AI nhận diện ảnh đang tạm gián đoạn, mình gợi ý nhanh theo ghi chú của bạn:";
+                    Map<String, Object> out = buildBaseAdvice(
+                            fbMsg, message, budget, budgetScope, candidates.size() < 5,
+                            fbRecs, source, "recommend", messageId);
+                    out.put("warning", "Vision fallback (" + ex.getCode() + ")");
+                    return new AdvisorResult(out, elapsedMs(startNs), providerMs);
                 }
             }
 

@@ -45,7 +45,9 @@ foodhub:
   ai:
     provider: ${AI_PROVIDER:groq}
     groq-api-key: ${GROQ_API_KEY:}
+    # Kiểm tra tên model hiện hành tại https://console.groq.com/docs/models trước khi deploy
     groq-model: ${GROQ_MODEL:openai/gpt-oss-120b}
+    # Kiểm tra model Vision được Groq hỗ trợ tại https://console.groq.com/docs/models
     vision-model: ${AI_VISION_MODEL:qwen/qwen3.8-27b}
     gemini-api-key: ${GEMINI_API_KEY:}
     gemini-model: ${GEMINI_MODEL:gemini-2.5-flash}

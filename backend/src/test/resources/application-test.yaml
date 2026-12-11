@@ -20,3 +20,5 @@ management:
 foodhub:
   firebase:
     project-id: foodhub-test-project
+  otp:
+    secret: test-only-otp-secret

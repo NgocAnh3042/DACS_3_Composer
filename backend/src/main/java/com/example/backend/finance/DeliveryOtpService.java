@@ -14,6 +14,8 @@ import java.util.Locale;
 import java.util.Map;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -24,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Service cấp mã OTP xác nhận giao hàng và đính kèm ảnh bằng chứng giao hàng (POD). */
 @Service
 public class DeliveryOtpService {
+    private static final Logger log = LoggerFactory.getLogger(DeliveryOtpService.class);
     private static final int OTP_TTL_SECONDS = 21600; // 6 giờ
     private static final SecureRandom RNG = new SecureRandom();
 
@@ -34,19 +37,23 @@ public class DeliveryOtpService {
     public DeliveryOtpService(
             JdbcTemplate jdbc,
             ApplicationEventPublisher events,
-            @Value("${foodhub.otp.secret:}") String configuredOtpSecret,
-            @Value("${foodhub.firebase.project-id:foodhub-otp-hmac}") String projectId) {
+            @Value("${foodhub.otp.secret:}") String configuredOtpSecret) {
         this.jdbc = jdbc;
         this.events = events;
-        this.otpSecret = (configuredOtpSecret != null && !configuredOtpSecret.isBlank())
-                ? configuredOtpSecret.trim()
-                : ((projectId != null && !projectId.isBlank()) ? projectId.trim() : "foodhub-otp-hmac");
+        this.otpSecret = configuredOtpSecret != null ? configuredOtpSecret.trim() : "";
+        if (this.otpSecret.isEmpty()) {
+            log.warn("OTP_SECRET is not configured; delivery OTP endpoints will return 503 until OTP_SECRET is set.");
+        }
     }
 
     @Transactional
     public Map<String, Object> issueDeliveryOtp(FirebasePrincipal p, long orderId) {
         if (p == null || p.userId() == null) {
-            throw new ApiException(HttpStatus.UNAUTHORIZED, "Yêu cầu đăng nhập", "UNAUTHORIZED");
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Yêu cầu đăng nhập");
+        }
+        if (otpSecret.isEmpty()) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "OTP_SECRET_UNCONFIGURED",
+                    "Chức năng OTP giao hàng chưa được cấu hình OTP_SECRET trên máy chủ.");
         }
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT o.id, o.code, o.status, o.customer_id, de.driver_id, dr.user_id AS driver_user_id
