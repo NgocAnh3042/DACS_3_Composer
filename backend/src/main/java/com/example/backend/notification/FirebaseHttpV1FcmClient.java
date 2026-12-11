@@ -49,10 +49,7 @@ public class FirebaseHttpV1FcmClient implements FcmClient {
         if (blank(serviceAccountFile) || blank(projectId) || blank(registrationToken)) return FcmSendResult.FAILED;
         try {
             String accessToken = accessToken();
-            Map<String,Object> message = new LinkedHashMap<>();
-            message.put("token", registrationToken);
-            message.put("notification", Map.of("title", value(title), "body", value(body)));
-            message.put("data", Map.of("type", value(type), "orderId", value(orderId)));
+            Map<String, Object> message = buildMessagePayload(registrationToken, title, body, type, orderId);
             byte[] requestBody = json.writeValueAsBytes(Map.of("message", message));
             HttpRequest request = HttpRequest.newBuilder(URI.create(
                             "https://fcm.googleapis.com/v1/projects/" + projectId + "/messages:send"))
@@ -69,6 +66,42 @@ public class FirebaseHttpV1FcmClient implements FcmClient {
             log.warn("Firebase Messaging delivery failed ({})", exception.getClass().getSimpleName());
             return FcmSendResult.FAILED;
         }
+    }
+
+    static Map<String, Object> buildMessagePayload(String registrationToken, String title, String body, String type, String orderId) {
+        String cleanType = value(type);
+        String cleanTitle = value(title);
+        String cleanBody = value(body);
+        String channelId = java.util.List.of("new_order", "driver_available_order", "order_available")
+                .contains(cleanType.toLowerCase(java.util.Locale.ROOT))
+                ? "foodhub_new_orders_v2"
+                : "foodhub_alerts_v2";
+
+        Map<String, String> data = new LinkedHashMap<>();
+        data.put("type", cleanType);
+        data.put("orderId", value(orderId));
+        data.put("title", cleanTitle);
+        data.put("body", cleanBody);
+        data.put("channelId", channelId);
+
+        Map<String, Object> androidNotification = new LinkedHashMap<>();
+        androidNotification.put("channel_id", channelId);
+        androidNotification.put("sound", "default");
+        androidNotification.put("default_vibrate_timings", true);
+        androidNotification.put("visibility", "PUBLIC");
+        androidNotification.put("notification_priority", "PRIORITY_HIGH");
+
+        Map<String, Object> android = new LinkedHashMap<>();
+        android.put("priority", "HIGH");
+        android.put("ttl", "3600s");
+        android.put("notification", androidNotification);
+
+        Map<String, Object> message = new LinkedHashMap<>();
+        message.put("token", registrationToken);
+        message.put("notification", Map.of("title", cleanTitle, "body", cleanBody));
+        message.put("data", data);
+        message.put("android", android);
+        return message;
     }
 
     private String accessToken() throws Exception {

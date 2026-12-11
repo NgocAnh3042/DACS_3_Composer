@@ -6,6 +6,7 @@ import com.example.backend.order.OrderDtos.CreateRequest;
 import com.example.backend.order.OrderDtos.DriverView;
 import com.example.backend.order.OrderDtos.OrderView;
 import com.example.backend.order.OrderDtos.AvailableOrder;
+import com.example.backend.order.OrderDtos.QuoteView;
 import com.example.backend.order.OrderDtos.StatusRequest;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -34,6 +35,8 @@ public class OrderWorkflowController {
             @RequestParam(required=false) Integer offset){return ResponseEntity.ok(ApiEnvelope.of(service.available(principal,cap(limit,100,200),Math.max(0,offset==null?0:offset))));}
     @GetMapping("/orders/{id:\\d+}") public ResponseEntity<ApiEnvelope<OrderView>> order(
             @AuthenticationPrincipal FirebasePrincipal principal,@PathVariable long id){List<OrderView> rows=service.list(principal,id,1,0);return ResponseEntity.ok(ApiEnvelope.of(rows.isEmpty()?null:rows.getFirst()));}
+    @PostMapping("/orders/quote") public ResponseEntity<ApiEnvelope<QuoteView>> quote(
+            @AuthenticationPrincipal FirebasePrincipal principal,@RequestBody CreateRequest body){return ResponseEntity.ok(ApiEnvelope.of(service.quote(principal,body)));}
     @PostMapping("/orders") public ResponseEntity<OrderWorkflowService.CreateResponse> create(
             @AuthenticationPrincipal FirebasePrincipal principal,@RequestBody CreateRequest body){return ResponseEntity.status(HttpStatus.CREATED).body(service.create(principal,body));}
     @PatchMapping("/orders/{id:\\d+}") public ResponseEntity<OkResponse> update(

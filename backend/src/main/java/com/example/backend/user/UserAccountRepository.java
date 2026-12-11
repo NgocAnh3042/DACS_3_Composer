@@ -1,8 +1,17 @@
 package com.example.backend.user;
 
 import java.util.Optional;
-import org.springframework.data.jpa.repository.JpaRepository;
 
-public interface UserAccountRepository extends JpaRepository<UserAccount, Long> {
+public interface UserAccountRepository {
     Optional<UserAccount> findByFirebaseUid(String firebaseUid);
+
+    UserAccount save(UserAccount account);
+
+    boolean existsById(Long id);
+
+    void deleteAll();
+
+    default void evictByFirebaseUid(String firebaseUid) { }
+
+    default void evictAll() { }
 }

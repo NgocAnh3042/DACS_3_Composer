@@ -12,7 +12,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -23,29 +25,50 @@ import tools.jackson.databind.ObjectMapper;
 public class PaymentService {
     private final PaymentRepository repository;private final PayosClient client;
     private final ObjectMapper json;private final org.springframework.context.ApplicationEventPublisher events;
-    private final String checksumKey,returnUrl,cancelUrl;private final SecureRandom random=new SecureRandom();
+    private final String checksumKey,returnUrl,cancelUrl,webReturnUrl,webCancelUrl;
+    private final SecureRandom random=new SecureRandom();
+
     public PaymentService(PaymentRepository repository,PayosClient client,ObjectMapper json,
             org.springframework.context.ApplicationEventPublisher events,
-            @Value("${PAYOS_CHECKSUM_KEY:}") String checksumKey,@Value("${PAYOS_RETURN_URL:}") String returnUrl,
-            @Value("${PAYOS_CANCEL_URL:}") String cancelUrl,@Value("${PAYOS_CLIENT_ID:}") String clientId,
+            String checksumKey,String returnUrl,String cancelUrl,String clientId,String apiKey){
+        this(repository,client,json,events,checksumKey,returnUrl,cancelUrl,"","",clientId,apiKey);
+    }
+
+    @Autowired
+    public PaymentService(PaymentRepository repository,PayosClient client,ObjectMapper json,
+            org.springframework.context.ApplicationEventPublisher events,
+            @Value("${PAYOS_CHECKSUM_KEY:}") String checksumKey,
+            @Value("${PAYOS_RETURN_URL:}") String returnUrl,
+            @Value("${PAYOS_CANCEL_URL:}") String cancelUrl,
+            @Value("${foodhub.payos.web-return-url:${PAYOS_WEB_RETURN_URL:}}") String webReturnUrl,
+            @Value("${foodhub.payos.web-cancel-url:${PAYOS_WEB_CANCEL_URL:}}") String webCancelUrl,
+            @Value("${PAYOS_CLIENT_ID:}") String clientId,
             @Value("${PAYOS_API_KEY:}") String apiKey){
         this.repository=repository;this.client=client;this.json=json;this.events=events;
         this.checksumKey=checksumKey;this.returnUrl=returnUrl;this.cancelUrl=cancelUrl;
+        this.webReturnUrl=webReturnUrl;this.webCancelUrl=webCancelUrl;
         this.clientId=clientId;this.apiKey=apiKey;
     }
     private final String clientId,apiKey;
     public CreateLinkResponse createLink(FirebasePrincipal principal,CreateLinkRequest input){
         long userId=userId(principal);if(input==null||input.orderId()==null||input.orderId()<=0)throw error(HttpStatus.UNPROCESSABLE_ENTITY,"Thiếu orderId");
-        if(blank(clientId)||blank(apiKey)||blank(returnUrl)||blank(cancelUrl)||blank(checksumKey))throw error(HttpStatus.SERVICE_UNAVAILABLE,"PayOS chưa được cấu hình");
+        String platform=normalizePlatform(input.platform());
+        boolean isWeb="web".equals(platform);
+        if(blank(clientId)||blank(apiKey)||blank(checksumKey))throw error(HttpStatus.SERVICE_UNAVAILABLE,"PayOS chưa được cấu hình");
+        if(isWeb&&(blank(webReturnUrl)||blank(webCancelUrl)))throw error(HttpStatus.SERVICE_UNAVAILABLE,"PayOS web chưa được cấu hình");
+        if(!isWeb&&(blank(returnUrl)||blank(cancelUrl)))throw error(HttpStatus.SERVICE_UNAVAILABLE,"PayOS chưa được cấu hình");
         PaymentRepository.PaymentRow payment=repository.ownedPayosPayment(input.orderId(),userId);
         if(payment==null)throw error(HttpStatus.NOT_FOUND,"Không tìm thấy đơn thanh toán PayOS");
         if(payment.amount().subtract(payment.orderTotal()).abs().compareTo(new BigDecimal("0.01"))>0)throw error(HttpStatus.CONFLICT,"Số tiền phiên thanh toán không khớp đơn");
         if("paid".equals(payment.status()))throw error(HttpStatus.CONFLICT,"Đơn hàng đã thanh toán");
+        // Web dùng URL cố định từ cấu hình server và gắn thêm orderId từ DB, không nhận URL do client gửi lên.
+        String effectiveReturnUrl=isWeb?appendOrderId(webReturnUrl,payment.orderId()):returnUrl;
+        String effectiveCancelUrl=isWeb?appendOrderId(webCancelUrl,payment.orderId()):cancelUrl;
         int amount=payment.amount().setScale(0,java.math.RoundingMode.HALF_UP).intValueExact();
         long orderCode=random.nextLong(100_000_000L,2_147_483_648L);
-        String description="FH"+payment.orderId();String signature=PayosSignature.createLinkSignature(amount,cancelUrl,description,orderCode,returnUrl,checksumKey);
+        String description="FH"+payment.orderId();String signature=PayosSignature.createLinkSignature(amount,effectiveCancelUrl,description,orderCode,effectiveReturnUrl,checksumKey);
         PayosClient.PayosCreateResult result;
-        try{result=client.createPaymentLink(new PayosClient.PayosCreateRequest(orderCode,amount,description,cancelUrl,returnUrl,signature));}
+        try{result=client.createPaymentLink(new PayosClient.PayosCreateRequest(orderCode,amount,description,effectiveCancelUrl,effectiveReturnUrl,signature));}
         catch(RuntimeException exception){throw error(HttpStatus.BAD_GATEWAY,"PayOS không tạo được link thanh toán");}
         if(result==null||!"00".equals(result.code())||blank(result.checkoutUrl())||blank(result.paymentLinkId()))throw error(HttpStatus.BAD_GATEWAY,"PayOS không tạo được link thanh toán");
         if(repository.saveLink(payment.paymentId(),orderCode,result.paymentLinkId(),result.checkoutUrl())==0)
@@ -79,6 +102,16 @@ public class PaymentService {
         return new WebhookResponse(true);
     }
     private long userId(FirebasePrincipal p){if(p==null||p.userId()==null)throw error(HttpStatus.NOT_FOUND,"Không tìm thấy hồ sơ tài khoản");return p.userId();}
+    private static String normalizePlatform(String raw){
+        if(blank(raw))return "mobile";
+        String value=raw.trim().toLowerCase(Locale.ROOT);
+        if(!"mobile".equals(value)&&!"web".equals(value))throw error(HttpStatus.UNPROCESSABLE_ENTITY,"Platform thanh toán không hợp lệ");
+        return value;
+    }
+    private static String appendOrderId(String baseUrl,long orderId){
+        String trimmed=baseUrl.trim();
+        return trimmed+(trimmed.contains("?")?"&":"?")+"orderId="+orderId;
+    }
     private static ApiException error(HttpStatus status,String message){return new ApiException(status,message);}
     private static boolean blank(String value){return value==null||value.isBlank();}
     private static String string(Object value){return value==null?"":String.valueOf(value);}

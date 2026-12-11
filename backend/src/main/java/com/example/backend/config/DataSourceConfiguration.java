@@ -36,13 +36,19 @@ public class DataSourceConfiguration {
         dataSourceProperties.setProperty("trustCertificateKeyStoreUrl", trustStore.url());
         dataSourceProperties.setProperty("trustCertificateKeyStoreType", "PKCS12");
         dataSourceProperties.setProperty("trustCertificateKeyStorePassword", trustStore.password());
+        dataSourceProperties.setProperty("connectTimeout", "8000");
+        dataSourceProperties.setProperty("socketTimeout", "15000");
+        dataSourceProperties.setProperty("rewriteBatchedStatements", "true");
 
         foodhubHikariConfig.setPoolName("FoodHubTiDBPool");
         foodhubHikariConfig.setJdbcUrl(TidbJdbcUrl.withVerifiedCa(properties.getUrl(), trustStore));
         foodhubHikariConfig.setUsername(properties.getUsername());
         foodhubHikariConfig.setPassword(properties.getPassword());
         foodhubHikariConfig.setDataSourceProperties(dataSourceProperties);
-        foodhubHikariConfig.setMaximumPoolSize(5);
+        foodhubHikariConfig.setMaximumPoolSize(3);
+        foodhubHikariConfig.setMinimumIdle(2);
+        foodhubHikariConfig.setKeepaliveTime(60_000);
+        foodhubHikariConfig.setIdleTimeout(120_000);
         foodhubHikariConfig.setMaxLifetime(300_000);
         foodhubHikariConfig.setConnectionTimeout(10_000);
         foodhubHikariConfig.setConnectionInitSql("SET time_zone = '+07:00'");

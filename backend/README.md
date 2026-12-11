@@ -15,6 +15,13 @@ Configure values through process environment variables. Do not place credentials
 | `FIREBASE_PROJECT_ID` | Yes | Firebase ID-token audience and issuer project. |
 | `FLYWAY_ENABLED` | No | Defaults to `false`; set `true` deliberately to run Flyway. |
 | `DELIVERY_FEE` | No | Base delivery fee used by store distance estimates; defaults to `15000`. |
+| `PAYOS_CLIENT_ID` | For PayOS | PayOS Client ID used to create payment links. |
+| `PAYOS_API_KEY` | For PayOS | PayOS API Key used to authenticate create-link requests. |
+| `PAYOS_CHECKSUM_KEY` | For PayOS | PayOS Checksum Key for signing requests and verifying webhooks. |
+| `PAYOS_RETURN_URL` | For PayOS mobile | Deep-link return URL used by mobile (`platform="mobile"` or omitted). |
+| `PAYOS_CANCEL_URL` | For PayOS mobile | Deep-link cancel URL used by mobile (`platform="mobile"` or omitted). |
+| `PAYOS_WEB_RETURN_URL` | For PayOS web | Server-configured HTTPS return URL on Laravel web used when `platform="web"`. |
+| `PAYOS_WEB_CANCEL_URL` | For PayOS web | Server-configured HTTPS cancel URL on Laravel web used when `platform="web"`. |
 
 The application builds a temporary PKCS12 trust store from the configured CA PEM and forces MySQL Connector/J to use `sslMode=VERIFY_IDENTITY`. HikariCP is limited to five connections, a five-minute max lifetime, a ten-second connection timeout, and initializes the DB session in `+07:00`. The CA file is copied from `backenddd/certs/isrgrootx1.pem` into this module's `certs/` directory.
 

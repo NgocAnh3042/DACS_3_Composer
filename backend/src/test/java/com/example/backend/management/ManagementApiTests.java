@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.backend.auth.FirebaseTokenVerifier;
+import com.example.backend.user.UserAccountRepository;
 import java.io.InputStream;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,9 +29,11 @@ class ManagementApiTests {
     private static final String ADMIN="admin-token",SELLER="seller-token",OTHER_SELLER="other-seller-token",CUSTOMER="customer-token",NEW_SELLER="new-seller-token";
     @Autowired MockMvc mvc;@Autowired JdbcTemplate jdbc;@Autowired JsonMapper json;
     @Autowired UserManagementService userManagement;
+    @Autowired UserAccountRepository userAccountRepository;
     @MockitoBean FirebaseTokenVerifier verifier;
 
     @BeforeEach void seed(){
+        userAccountRepository.evictAll();
         for(String table:new String[]{"messages","conversation_participants","conversations","activity_logs","vouchers","dishes","menu_categories","store_staff","stores","merchants","users"})jdbc.update("DELETE FROM "+table);
         jdbc.update("INSERT INTO users(id,firebase_uid,name,email,phone,address_line,role,status) VALUES(1,'uid-admin','Admin','admin@test.invalid','','','admin','active'),(2,'uid-customer','Customer','customer@test.invalid','0900000000','Address','customer','active'),(3,'uid-seller','Seller','seller@test.invalid','','','seller','active'),(4,'uid-other-seller','Other seller','other-seller@test.invalid','','','seller','active'),(5,'uid-new-seller','New seller','new-seller@test.invalid','','','seller','active')");
         jdbc.update("INSERT INTO merchants(id,owner_user_id,brand_name) VALUES(10,3,'Bếp Xanh'),(20,4,'Quán Khác')");
@@ -126,6 +129,25 @@ class ManagementApiTests {
         var deleteLast=assertThrows(com.example.backend.api.ApiException.class,()->userManagement.delete(fakeAdmin,"uid-admin"));
         assertEquals(HttpStatus.CONFLICT,deleteLast.getStatus());
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE role='admin' AND status='active' AND deleted_at IS NULL",Integer.class));
+    }
+
+    @Test void patchingAndDeletingUserEvictsAuthCacheImmediately() throws Exception {
+        // Nạp cache uid-customer thông qua 1 request hợp lệ
+        mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + CUSTOMER)).andExpect(status().isOk());
+
+        // Admin khóa tài khoản -> cache phải bị xóa ngay lập tức
+        mvc.perform(patch("/api/users/uid-customer").header("Authorization", "Bearer " + ADMIN)
+                        .contentType("application/json").content("{\"isAvailable\":false}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + CUSTOMER)).andExpect(status().isForbidden());
+
+        // Mở lại và xóa user -> cache uid-customer lại bị xóa ngay lập tức
+        mvc.perform(patch("/api/users/uid-customer").header("Authorization", "Bearer " + ADMIN)
+                        .contentType("application/json").content("{\"isAvailable\":true}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + CUSTOMER)).andExpect(status().isOk());
+        mvc.perform(delete("/api/users/uid-customer").header("Authorization", "Bearer " + ADMIN)).andExpect(status().isOk());
+        mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + CUSTOMER)).andExpect(status().isForbidden());
     }
 
     @Test void adminRolePatchAcceptsContractAliasesAndRejectsUnknownRole() throws Exception {

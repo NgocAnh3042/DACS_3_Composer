@@ -28,7 +28,7 @@ public class FoodCatalogRepository {
         return jdbc.query("""
                 SELECT s.id, s.name, s.rating_avg, s.address_line, s.avg_prep_minutes,
                        s.latitude, s.longitude, s.description, s.cover_url, s.logo_url,
-                       s.email, s.phone, s.open_time, s.close_time, s.is_open
+                       s.email, s.phone, s.open_time, s.close_time, s.is_open, s.status
                 FROM stores s
                 WHERE s.status = 'active' AND s.deleted_at IS NULL
                 ORDER BY s.name, s.id LIMIT ? OFFSET ?
@@ -39,7 +39,7 @@ public class FoodCatalogRepository {
         List<StoreRow> rows = jdbc.query("""
                 SELECT s.id, s.name, s.rating_avg, s.address_line, s.avg_prep_minutes,
                        s.latitude, s.longitude, s.description, s.cover_url, s.logo_url,
-                       s.email, s.phone, s.open_time, s.close_time, s.is_open
+                       s.email, s.phone, s.open_time, s.close_time, s.is_open, s.status
                 FROM stores s WHERE s.id = ? AND s.deleted_at IS NULL
                 """, STORE_ROW, id);
         return rows.stream().findFirst().orElse(null);
@@ -69,8 +69,9 @@ public class FoodCatalogRepository {
     public List<DishRow> dishes(long restaurantId, String category, boolean includeUnavailable,
             int limit, int offset) {
         String sql = """
-                SELECT d.id, d.name, d.price, d.image_url, d.platform_category_id,
-                       d.description, d.is_available, d.store_id, mc.name AS menu_category_name
+                SELECT d.id, d.name, d.price, d.original_price, d.image_url, d.platform_category_id,
+                       d.description, d.is_available, d.store_id, mc.name AS menu_category_name,
+                       s.name AS restaurant_name, d.rating_avg, d.rating_count
                 FROM dishes d
                 JOIN stores s ON s.id = d.store_id
                 LEFT JOIN menu_categories mc ON mc.id = d.menu_category_id
@@ -101,7 +102,7 @@ public class FoodCatalogRepository {
 
     public DishRow dish(long id) {
         List<DishRow> rows = jdbc.query("""
-                SELECT d.id, d.name, d.price, d.image_url, d.platform_category_id,
+                SELECT d.id, d.name, d.price, d.original_price, d.image_url, d.platform_category_id,
                        d.description, d.is_available, d.store_id, mc.name AS menu_category_name,
                        s.name AS restaurant_name, s.address_line AS restaurant_address,
                        s.logo_url AS restaurant_logo, s.is_open AS restaurant_open,
@@ -113,6 +114,67 @@ public class FoodCatalogRepository {
                 WHERE d.id = ? AND d.deleted_at IS NULL AND s.status = 'active'
                 """, (rs, row) -> dishRow(rs, true), id);
         return rows.stream().findFirst().orElse(null);
+    }
+
+    // Lấy các nhóm tùy chọn và danh sách option đang mở bán của món ăn trong 1 câu query
+    public List<DishDetailDto.DishOptionGroupDto> dishOptionGroups(long dishId) {
+        record GroupMeta(long id, String name, int minSelect, int maxSelect, int sortOrder,
+                List<DishDetailDto.DishOptionDto> options) { }
+
+        java.util.Map<Long, GroupMeta> groupsById = new java.util.LinkedHashMap<>();
+
+        jdbc.query("""
+                SELECT og.id AS group_id, og.name AS group_name, og.min_select, og.max_select,
+                       dog.sort_order AS group_sort,
+                       o.id AS option_id, o.name AS option_name, o.extra_price, o.is_available,
+                       o.sort_order AS option_sort
+                FROM dish_option_groups dog
+                JOIN option_groups og ON og.id = dog.option_group_id
+                LEFT JOIN options o ON o.option_group_id = og.id AND o.is_available = TRUE
+                WHERE dog.dish_id = ?
+                ORDER BY dog.sort_order ASC, og.id ASC, o.sort_order ASC, o.id ASC
+                """, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+            long groupId = rs.getLong("group_id");
+            GroupMeta group = groupsById.computeIfAbsent(groupId, ignored -> {
+                try {
+                    return new GroupMeta(
+                            groupId,
+                            text(rs, "group_name"),
+                            rs.getInt("min_select"),
+                            rs.getInt("max_select"),
+                            rs.getInt("group_sort"),
+                            new ArrayList<>());
+                } catch (SQLException e) {
+                    throw new org.springframework.jdbc.UncategorizedSQLException("dishOptionGroups", null, e);
+                }
+            });
+
+            long optionId = rs.getLong("option_id");
+            if (!rs.wasNull() && optionId > 0) {
+                group.options().add(new DishDetailDto.DishOptionDto(
+                        Long.toString(optionId),
+                        Long.toString(groupId),
+                        text(rs, "option_name"),
+                        number(rs, "extra_price"),
+                        rs.getBoolean("is_available"),
+                        rs.getInt("option_sort")));
+            }
+        }, dishId);
+
+        if (groupsById.isEmpty()) {
+            return List.of();
+        }
+
+        return groupsById.values().stream()
+                .map(group -> new DishDetailDto.DishOptionGroupDto(
+                        Long.toString(group.id()),
+                        group.name(),
+                        group.minSelect(),
+                        group.maxSelect(),
+                        group.minSelect() > 0,
+                        group.sortOrder(),
+                        List.copyOf(group.options())))
+                .toList();
     }
 
     public boolean ownsStore(long storeId, long userId) {
@@ -143,21 +205,27 @@ public class FoodCatalogRepository {
                 text(rs, "address_line"), nullableInt(rs, "avg_prep_minutes"), nullableDouble(rs, "latitude"),
                 nullableDouble(rs, "longitude"), text(rs, "description"), text(rs, "cover_url"),
                 text(rs, "logo_url"), text(rs, "email"), text(rs, "phone"),
-                text(rs, "open_time"), text(rs, "close_time"), rs.getBoolean("is_open"));
+                text(rs, "open_time"), text(rs, "close_time"), rs.getBoolean("is_open"), text(rs, "status"));
     }
 
     private static DishRow dishRow(ResultSet rs) throws SQLException { return dishRow(rs, false); }
 
     private static DishRow dishRow(ResultSet rs, boolean detail) throws SQLException {
+        var ratingAvgDecimal = rs.getBigDecimal("rating_avg");
+        Double ratingAvg = ratingAvgDecimal == null ? null : ratingAvgDecimal.doubleValue();
+        int ratingCountVal = rs.getInt("rating_count");
+        Integer ratingCount = rs.wasNull() ? null : ratingCountVal;
+        var originalPriceDecimal = rs.getBigDecimal("original_price");
+        Double originalPrice = originalPriceDecimal == null ? null : originalPriceDecimal.doubleValue();
+
         return new DishRow(rs.getLong("id"), text(rs, "name"), rs.getBigDecimal("price").doubleValue(),
-                text(rs, "image_url"), nullableLong(rs, "platform_category_id"), text(rs, "menu_category_name"),
-                text(rs, "description"), rs.getBoolean("is_available"), rs.getLong("store_id"),
-                detail ? text(rs, "restaurant_name") : null,
+                originalPrice, text(rs, "image_url"), nullableLong(rs, "platform_category_id"),
+                text(rs, "menu_category_name"), text(rs, "description"), rs.getBoolean("is_available"),
+                rs.getLong("store_id"), text(rs, "restaurant_name"),
                 detail ? text(rs, "restaurant_address") : null,
                 detail ? text(rs, "restaurant_logo") : null,
                 detail ? rs.getBoolean("restaurant_open") : null,
-                detail ? rs.getBigDecimal("rating_avg").doubleValue() : null,
-                detail ? rs.getInt("rating_count") : null,
+                ratingAvg, ratingCount,
                 detail ? rs.getLong("owner_user_id") : null);
     }
 
@@ -203,10 +271,10 @@ public class FoodCatalogRepository {
 
     public record StoreRow(long id, String name, double rating, String address, Integer prepMinutes,
             Double latitude, Double longitude, String description, String coverImage, String avatarUrl,
-            String email, String phone, String openTime, String closeTime, boolean isOpen) { }
+            String email, String phone, String openTime, String closeTime, boolean isOpen, String status) { }
 
-    public record DishRow(long id, String name, double price, String imageUrl, Long platformCategoryId,
-            String menuCategoryName, String description, boolean available, long restaurantId,
-            String restaurantName, String restaurantAddress, String restaurantLogo,
+    public record DishRow(long id, String name, double price, Double originalPrice, String imageUrl,
+            Long platformCategoryId, String menuCategoryName, String description, boolean available,
+            long restaurantId, String restaurantName, String restaurantAddress, String restaurantLogo,
             Boolean restaurantOpen, Double ratingAvg, Integer ratingCount, Long ownerUserId) { }
 }

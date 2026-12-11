@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.mockito.Mockito.when;
 
 import com.example.backend.auth.FirebaseTokenVerifier;
+import com.example.backend.user.UserAccountRepository;
 import java.io.InputStream;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,12 +35,17 @@ class FoodCatalogApiTests {
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private JsonMapper jsonMapper;
+    @Autowired private UserAccountRepository userAccountRepository;
     @MockitoBean private FirebaseTokenVerifier tokenVerifier;
 
     private String firebaseUid;
 
     @BeforeEach
     void seedH2AndStubFirebase() {
+        userAccountRepository.evictAll();
+        jdbc.update("DELETE FROM dish_option_groups");
+        jdbc.update("DELETE FROM options");
+        jdbc.update("DELETE FROM option_groups");
         jdbc.update("DELETE FROM vouchers");
         jdbc.update("DELETE FROM dishes");
         jdbc.update("DELETE FROM menu_categories");
@@ -221,6 +227,70 @@ class FoodCatalogApiTests {
         mockMvc.perform(get("/api/categories").header("Authorization", "Bearer " + TOKEN)
                         .header("If-None-Match", etag))
                 .andExpect(status().isNotModified());
+    }
+
+    @Test
+    void anonymousCanReadPublicCatalogWithoutSensitiveOwnerContactsOrHiddenData() throws Exception {
+        mockMvc.perform(get("/api/categories")).andExpect(status().isOk());
+
+        MvcResult storesResult = mockMvc.perform(get("/api/stores")).andExpect(status().isOk()).andReturn();
+        JsonNode stores = jsonMapper.readTree(storesResult.getResponse().getContentAsString()).get("data");
+        assertEquals(1, stores.size());
+        assertEquals("", stores.get(0).get("email").stringValue());
+        assertEquals("", stores.get(0).get("phone").stringValue());
+
+        MvcResult storeDetailResult = mockMvc.perform(get("/api/stores/10")).andExpect(status().isOk()).andReturn();
+        JsonNode storeDetail = jsonMapper.readTree(storeDetailResult.getResponse().getContentAsString()).get("data");
+        assertEquals("", storeDetail.get("email").stringValue());
+        assertEquals("", storeDetail.get("phone").stringValue());
+
+        MvcResult dishesResult = mockMvc.perform(get("/api/dishes")).andExpect(status().isOk()).andReturn();
+        JsonNode dishes = jsonMapper.readTree(dishesResult.getResponse().getContentAsString()).get("data");
+        assertEquals(1, dishes.size());
+        assertEquals("100", dishes.get(0).get("id").stringValue());
+
+        mockMvc.perform(get("/api/dishes/100")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/dishes/101")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/dishes?restaurantId=10&includeUnavailable=1")).andExpect(status().isUnauthorized());
+
+        MvcResult vouchersResult = mockMvc.perform(get("/api/vouchers")).andExpect(status().isOk()).andReturn();
+        assertEquals(1, jsonMapper.readTree(vouchersResult.getResponse().getContentAsString()).get("data").size());
+
+        MvcResult promotionsResult = mockMvc.perform(get("/api/promotions")).andExpect(status().isOk()).andReturn();
+        assertEquals(1, jsonMapper.readTree(promotionsResult.getResponse().getContentAsString()).get("data").size());
+
+        mockMvc.perform(get("/api/stores/mine")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void dishListAndDetailIncludeOriginalPriceRatingsStoreNameAndOptionGroups() throws Exception {
+        jdbc.update("UPDATE dishes SET original_price = 55000 WHERE id = 100");
+        jdbc.update("INSERT INTO option_groups(id, store_id, name, min_select, max_select) VALUES (1, 10, 'Kích cỡ', 1, 1)");
+        jdbc.update("""
+                INSERT INTO options(id, option_group_id, name, extra_price, is_available, sort_order)
+                VALUES (11, 1, 'Tô lớn', 10000, TRUE, 1),
+                       (12, 1, 'Tô đặc biệt (hết)', 20000, FALSE, 2)
+                """);
+        jdbc.update("INSERT INTO dish_option_groups(dish_id, option_group_id, sort_order) VALUES (100, 1, 1)");
+
+        MvcResult listResult = mockMvc.perform(get("/api/dishes")).andExpect(status().isOk()).andReturn();
+        JsonNode dish = jsonMapper.readTree(listResult.getResponse().getContentAsString()).at("/data/0");
+        assertEquals(55000.0, dish.get("originalPrice").doubleValue());
+        assertEquals(4.7, dish.get("ratingAvg").doubleValue());
+        assertEquals(8, dish.get("ratingCount").intValue());
+        assertEquals("Bếp Xanh", dish.get("storeName").stringValue());
+
+        MvcResult storesResult = mockMvc.perform(get("/api/stores")).andExpect(status().isOk()).andReturn();
+        assertEquals(true, jsonMapper.readTree(storesResult.getResponse().getContentAsString()).at("/data/0/isOpen").booleanValue());
+
+        MvcResult detailResult = mockMvc.perform(get("/api/dishes/100")).andExpect(status().isOk()).andReturn();
+        JsonNode groups = jsonMapper.readTree(detailResult.getResponse().getContentAsString()).at("/data/optionGroups");
+        assertEquals(1, groups.size());
+        assertEquals("Kích cỡ", groups.get(0).get("name").stringValue());
+        assertEquals(true, groups.get(0).get("required").booleanValue());
+        assertEquals(1, groups.get(0).get("options").size());
+        assertEquals("Tô lớn", groups.get(0).at("/options/0/name").stringValue());
+        assertEquals(10000.0, groups.get(0).at("/options/0/extraPrice").doubleValue());
     }
 
     private void assertFixture(String fixtureName,

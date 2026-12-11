@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.backend.auth.FirebaseTokenVerifier;
 import com.example.backend.notification.FcmClient;
 import com.example.backend.notification.FcmSendResult;
+import com.example.backend.user.UserAccountRepository;
 import java.io.InputStream;
 import java.util.Map;
 import java.util.concurrent.Executors;
@@ -32,15 +33,18 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(properties={
     "spring.datasource.url=jdbc:h2:mem:foodhubpaymenttest;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
     "PAYOS_CLIENT_ID=test-client-id","PAYOS_API_KEY=test-api-key","PAYOS_CHECKSUM_KEY=test-checksum-key",
-    "PAYOS_RETURN_URL=dacs3://payment_callback?status=PAID","PAYOS_CANCEL_URL=dacs3://payment_callback?status=CANCELLED"})
+    "PAYOS_RETURN_URL=dacs3://payment_callback?status=PAID","PAYOS_CANCEL_URL=dacs3://payment_callback?status=CANCELLED",
+    "PAYOS_WEB_RETURN_URL=https://web.example.test/payment/return","PAYOS_WEB_CANCEL_URL=https://web.example.test/payment/cancel"})
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @AutoConfigureMockMvc @ActiveProfiles("test")
 class PaymentApiTests {
     private static final String CUSTOMER="payment-customer", OTHER="payment-other";
     @Autowired MockMvc mvc;@Autowired JdbcTemplate jdbc;@Autowired JsonMapper json;
+    @Autowired UserAccountRepository userAccountRepository;
     @MockitoBean FirebaseTokenVerifier verifier;@MockitoBean PayosClient payos;@MockitoBean FcmClient fcmClient;
 
     @BeforeEach void seed(){
+        userAccountRepository.evictAll();
         jdbc.update("DELETE FROM payment_webhook_events");jdbc.update("DELETE FROM notifications");jdbc.update("DELETE FROM user_device_tokens");jdbc.update("DELETE FROM order_status_logs");
         jdbc.update("DELETE FROM payments");jdbc.update("DELETE FROM deliveries");jdbc.update("DELETE FROM orders");
         jdbc.update("DELETE FROM stores");jdbc.update("DELETE FROM merchants");jdbc.update("DELETE FROM users");
@@ -63,7 +67,32 @@ class PaymentApiTests {
         assertEquals("processing",jdbc.queryForObject("SELECT status FROM payments WHERE id=1",String.class));
         org.mockito.ArgumentCaptor<PayosClient.PayosCreateRequest> captor=org.mockito.ArgumentCaptor.forClass(PayosClient.PayosCreateRequest.class);
         org.mockito.Mockito.verify(payos).createPaymentLink(captor.capture());var request=captor.getValue();
+        assertEquals("dacs3://payment_callback?status=PAID",request.returnUrl());
+        assertEquals("dacs3://payment_callback?status=CANCELLED",request.cancelUrl());
         assertEquals(PayosSignature.createLinkSignature(request.amount(),request.cancelUrl(),request.description(),request.orderCode(),request.returnUrl(),"test-checksum-key"),request.signature());
+    }
+
+    @Test void createLinkForWebPlatformUsesServerConfiguredWebUrlsAndRejectsInvalidPlatform() throws Exception{
+        performCreate(CUSTOMER,"{\"orderId\":1,\"platform\":\"desktop\"}").andExpect(status().isUnprocessableEntity());
+        org.mockito.Mockito.verifyNoInteractions(payos);
+
+        performCreate(CUSTOMER,"{\"orderId\":1,\"platform\":\"web\"}").andExpect(status().isOk());
+        org.mockito.ArgumentCaptor<PayosClient.PayosCreateRequest> captor=org.mockito.ArgumentCaptor.forClass(PayosClient.PayosCreateRequest.class);
+        org.mockito.Mockito.verify(payos).createPaymentLink(captor.capture());
+        var request=captor.getValue();
+        assertEquals("https://web.example.test/payment/return?orderId=1",request.returnUrl());
+        assertEquals("https://web.example.test/payment/cancel?orderId=1",request.cancelUrl());
+        assertEquals(PayosSignature.createLinkSignature(request.amount(),request.cancelUrl(),request.description(),request.orderCode(),request.returnUrl(),"test-checksum-key"),request.signature());
+    }
+
+    @Test void createLinkForWebPlatformWithoutWebConfigReturns503() {
+        PaymentService noWebConfig=new PaymentService(new PaymentRepository(jdbc),payos,json,
+                org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class),
+                "test-checksum-key","dacs3://return","dacs3://cancel","","","test-client","test-key");
+        var principal=new com.example.backend.auth.FirebasePrincipal("payment-uid",1L,"customer","user","customer@test.invalid",true);
+        var failure=assertThrows(com.example.backend.api.ApiException.class,()->noWebConfig.createLink(principal,new PaymentDtos.CreateLinkRequest(1L,"web")));
+        assertEquals(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,failure.getStatus());
+        org.mockito.Mockito.verifyNoInteractions(payos);
     }
 
     @Test void createLinkRejectsForeignCashAndPaidOrders() throws Exception{
@@ -154,7 +183,10 @@ class PaymentApiTests {
     }
 
     private org.springframework.test.web.servlet.ResultActions performCreate(String token,long orderId){
-        try{return mvc.perform(post("/api/payments/create-link").header("Authorization","Bearer "+token).contentType("application/json").content("{\"orderId\":"+orderId+"}"));}
+        return performCreate(token,"{\"orderId\":"+orderId+"}");
+    }
+    private org.springframework.test.web.servlet.ResultActions performCreate(String token,String payload){
+        try{return mvc.perform(post("/api/payments/create-link").header("Authorization","Bearer "+token).contentType("application/json").content(payload));}
         catch(Exception exception){throw new AssertionError(exception);}
     }
     private org.springframework.test.web.servlet.ResultActions performWebhook(String payload){

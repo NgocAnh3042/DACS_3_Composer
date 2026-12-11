@@ -33,7 +33,7 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) return true;
-        String path = request.getRequestURI();
+        String path = relativePath(request);
         if ("GET".equalsIgnoreCase(request.getMethod())
                 && ("/api".equals(path) || "/api/".equals(path))) return true;
         if ("GET".equalsIgnoreCase(request.getMethod()) && "/actuator/health".equals(path)) return true;
@@ -44,6 +44,11 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
+        // Cho phép khách chưa đăng nhập đọc catalog công khai khi không gửi header Authorization
+        if ((authorization == null || authorization.isBlank()) && isPublicCatalogRead(request)) {
+            chain.doFilter(request, response);
+            return;
+        }
         if (authorization == null || !authorization.regionMatches(true, 0, "Bearer ", 0, 7)
                 || authorization.substring(7).isBlank()) {
             writeError(response, HttpServletResponse.SC_UNAUTHORIZED, "Thiếu Firebase ID token");
@@ -100,12 +105,35 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
                 Boolean.TRUE.equals(claims.values().get("email_verified")));
     }
 
+    private boolean isPublicCatalogRead(HttpServletRequest request) {
+        if (!"GET".equalsIgnoreCase(request.getMethod())) return false;
+        String path = relativePath(request);
+        return "/api/categories".equals(path)
+                || "/api/stores".equals(path)
+                || path.matches("^/api/stores/\\d+$")
+                || "/api/dishes".equals(path)
+                || path.matches("^/api/dishes/[^/]+$")
+                || "/api/promotions".equals(path)
+                || "/api/vouchers".equals(path);
+    }
+
     private boolean isProfileBootstrap(HttpServletRequest request) {
-        String path = request.getRequestURI();
+        String path = relativePath(request);
         String method = request.getMethod();
         return ("/api/users".equals(path) && "POST".equalsIgnoreCase(method))
                 || ("/api/users/me".equals(path)
                     && List.of("GET", "POST", "PUT", "PATCH").contains(method.toUpperCase(java.util.Locale.ROOT)));
+    }
+
+    // Cắt contextPath khi triển khai dưới đường dẫn con (vd /spring-api trên Alwaysdata).
+    private static String relativePath(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String contextPath = request.getContextPath();
+        if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
+            String stripped = uri.substring(contextPath.length());
+            return stripped.isEmpty() ? "/" : stripped;
+        }
+        return uri;
     }
 
     private void authenticate(HttpServletRequest request, FirebasePrincipal principal,

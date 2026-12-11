@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.backend.auth.FirebaseTokenVerifier;
 import com.example.backend.notification.FcmClient;
 import com.example.backend.notification.FcmSendResult;
+import com.example.backend.user.UserAccountRepository;
 import java.io.InputStream;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,9 +40,11 @@ class ChatApiTests {
     private static final String CUSTOMER="chat-customer",PEER="chat-peer",OUTSIDER="chat-outsider",ADMIN="chat-admin",RATE_LIMIT="chat-rate-limit";
     @Autowired MockMvc mvc;@Autowired JdbcTemplate jdbc;@Autowired JsonMapper json;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired UserAccountRepository userAccountRepository;
     @MockitoBean FirebaseTokenVerifier verifier;@MockitoBean FcmClient fcmClient;
 
     @BeforeEach void seed(){
+        userAccountRepository.evictAll();
         jdbc.update("DELETE FROM notifications");jdbc.update("DELETE FROM user_device_tokens");jdbc.update("DELETE FROM messages");
         jdbc.update("DELETE FROM conversation_participants");jdbc.update("DELETE FROM conversations");jdbc.update("DELETE FROM stores");
         jdbc.update("DELETE FROM merchants");jdbc.update("DELETE FROM users");

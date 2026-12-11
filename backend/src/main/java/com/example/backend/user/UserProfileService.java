@@ -22,9 +22,11 @@ public class UserProfileService {
             """;
 
     private final JdbcTemplate jdbc;
+    private final UserAccountRepository userAccountRepository;
 
-    public UserProfileService(JdbcTemplate jdbc) {
+    public UserProfileService(JdbcTemplate jdbc, UserAccountRepository userAccountRepository) {
         this.jdbc = jdbc;
+        this.userAccountRepository = userAccountRepository;
     }
 
     public UserProfileDto get(String firebaseUid) {
@@ -84,6 +86,7 @@ public class UserProfileService {
                     """, trimToEmpty(name), email, trimToEmpty(phone), input.address(),
                     input.avatarUrl(), uid);
         }
+        userAccountRepository.evictByFirebaseUid(uid);
         return findByUid(uid).orElseThrow(() ->
                 new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể đồng bộ hồ sơ"));
     }

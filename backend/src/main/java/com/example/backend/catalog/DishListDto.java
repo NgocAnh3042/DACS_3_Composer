@@ -8,4 +8,9 @@ public record DishListDto(
         String category,
         String description,
         boolean available,
-        String restaurantId) { }
+        String restaurantId,
+        // Các trường bổ sung phục vụ hiển thị giá gốc, đánh giá và tên quán trên web
+        Double originalPrice,
+        Double ratingAvg,
+        Integer ratingCount,
+        String storeName) { }

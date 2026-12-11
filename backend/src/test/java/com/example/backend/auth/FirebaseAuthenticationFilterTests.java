@@ -128,6 +128,58 @@ class FirebaseAuthenticationFilterTests {
         assertEquals("shipper", RoleMapper.toAndroidRole("driver"));
     }
 
+    @Test
+    void allowsAnonymousGetOnPublicCatalogOnlyWhenNoAuthorizationHeader() throws Exception {
+        for (String path : java.util.List.of("/api/categories", "/api/stores", "/api/stores/10",
+                "/api/dishes", "/api/dishes/100", "/api/promotions", "/api/vouchers")) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+            request.setRequestURI(path);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            AtomicBoolean continued = new AtomicBoolean();
+
+            filter.doFilter(request, response, (req, res) -> continued.set(true));
+
+            assertTrue(continued.get(), "Expected anonymous access for " + path);
+            assertEquals(null, org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication());
+        }
+
+        for (String protectedPath : java.util.List.of("/api/stores/mine", "/api/orders")) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", protectedPath);
+            request.setRequestURI(protectedPath);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            AtomicBoolean continued = new AtomicBoolean();
+
+            filter.doFilter(request, response, (req, res) -> continued.set(true));
+
+            assertFalse(continued.get(), "Expected 401 for anonymous " + protectedPath);
+            assertEquals(401, response.getStatus());
+        }
+
+        MockHttpServletRequest invalidTokenRequest = authorizedRequest("GET", "/api/dishes", "bad.token.value");
+        MockHttpServletResponse invalidResponse = new MockHttpServletResponse();
+        filter.doFilter(invalidTokenRequest, invalidResponse, (req, res) -> { });
+        assertEquals(401, invalidResponse.getStatus());
+    }
+
+    @Test
+    void stripsContextPathWhenHostedUnderSubpath() throws Exception {
+        for (String[] entry : java.util.List.of(
+                new String[] {"GET", "/spring-api/api/"},
+                new String[] {"GET", "/spring-api/api/stores"},
+                new String[] {"POST", "/spring-api/api/payos/webhook"})) {
+            MockHttpServletRequest request = new MockHttpServletRequest(entry[0], entry[1]);
+            request.setContextPath("/spring-api");
+            request.setRequestURI(entry[1]);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            AtomicBoolean continued = new AtomicBoolean();
+
+            filter.doFilter(request, response, (req, res) -> continued.set(true));
+
+            assertTrue(continued.get(), "Expected contextPath-stripped pass-through for " + entry[1]);
+            assertEquals(200, response.getStatus());
+        }
+    }
+
     private MockHttpServletResponse invoke(String method, String path, String uid) throws Exception {
         MockHttpServletRequest request = authorizedRequest(method, path,
                 token(uid, NOW.getEpochSecond() + 3600, NOW.getEpochSecond()));

@@ -23,18 +23,23 @@ public class FoodCatalogService {
         return repository.categories(parseLong(restaurantId, 0), pageLimit(limit), pageOffset(offset));
     }
 
-    public List<StoreCardDto> stores(String lat, String lng, String limit, String offset) {
+    public List<StoreCardDto> stores(String lat, String lng, String limit, String offset,
+            FirebasePrincipal principal) {
         Double userLat = numeric(lat);
         Double userLng = numeric(lng);
+        boolean authenticated = principal != null;
         return repository.stores(pageLimit(limit), pageOffset(offset)).stream()
-                .map(row -> storeCard(row, userLat, userLng)).toList();
+                .map(row -> storeCard(row, userLat, userLng, authenticated)).toList();
     }
 
-    public StoreDetailDto store(String id, String lat, String lng) {
+    public StoreDetailDto store(String id, String lat, String lng, FirebasePrincipal principal) {
         long storeId = parseRequiredId(id, "Cửa hàng không hợp lệ");
         FoodCatalogRepository.StoreRow row = repository.store(storeId);
-        if (row == null) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy cửa hàng");
-        StoreCardDto card = storeCard(row, numeric(lat), numeric(lng));
+        // Khách chưa đăng nhập chỉ xem được cửa hàng đang hoạt động
+        if (row == null || (principal == null && !"active".equals(row.status()))) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy cửa hàng");
+        }
+        StoreCardDto card = storeCard(row, numeric(lat), numeric(lng), principal != null);
         return new StoreDetailDto(card.id(), card.name(), card.rating(), card.address(), card.deliveryTime(),
                 card.distance(), card.distanceKm(), card.shippingFee(), card.description(), card.coverImage(),
                 card.avatarUrl(), card.email(), card.phone(), card.openTime(), card.closeTime(),
@@ -46,6 +51,9 @@ public class FoodCatalogService {
         boolean include = "1".equals(includeUnavailable);
         long storeId = parseLong(restaurantId, 0);
         if (include) {
+            if (principal == null) {
+                throw new ApiException(HttpStatus.UNAUTHORIZED, "Thiếu Firebase ID token");
+            }
             boolean admin = "admin".equals(principal.databaseRole());
             boolean owner = storeId > 0 && principal.userId() != null
                     && repository.ownsStore(storeId, principal.userId());
@@ -62,6 +70,10 @@ public class FoodCatalogService {
         FoodCatalogRepository.DishRow row = repository.dish(dishId);
         if (row == null) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy món ăn");
         if (!row.available()) {
+            // Không tiết lộ món ẩn/ngưng bán cho khách chưa đăng nhập
+            if (principal == null) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy món ăn");
+            }
             boolean admin = "admin".equals(principal.databaseRole());
             boolean owner = principal.userId() != null && principal.userId().equals(row.ownerUserId());
             if (!admin && !owner) {
@@ -71,28 +83,33 @@ public class FoodCatalogService {
         return new DishDetailDto(Long.toString(row.id()), row.name(), row.price(), row.imageUrl(),
                 category(row), row.description(), row.available(), Long.toString(row.restaurantId()),
                 row.restaurantName(), row.restaurantAddress(), row.restaurantLogo(), row.restaurantOpen(),
-                row.ratingAvg(), row.ratingCount());
+                row.ratingAvg(), row.ratingCount(), repository.dishOptionGroups(row.id()));
     }
 
     public List<PromotionDto> promotions(FirebasePrincipal principal) {
-        return repository.promotions("admin".equals(principal.databaseRole()));
+        return repository.promotions(principal != null && "admin".equals(principal.databaseRole()));
     }
 
-    private StoreCardDto storeCard(FoodCatalogRepository.StoreRow row, Double userLat, Double userLng) {
+    private StoreCardDto storeCard(FoodCatalogRepository.StoreRow row, Double userLat, Double userLng,
+            boolean authenticated) {
         Double distanceKm = distanceKm(row.latitude(), row.longitude(), userLat, userLng);
         String distance = distanceKm == null ? "" : String.format(Locale.US, "%.1f km", distanceKm);
         String deliveryTime = distanceKm == null
                 ? (row.prepMinutes() == null ? "15" : Integer.toString(row.prepMinutes()))
                 : deliveryEstimate(distanceKm, row.prepMinutes());
+        // Ẩn email và SĐT chủ quán với khách chưa đăng nhập
+        String email = authenticated ? row.email() : "";
+        String phone = authenticated ? row.phone() : "";
         return new StoreCardDto(Long.toString(row.id()), row.name(), row.rating(), row.address(), deliveryTime,
                 distance, distanceKm, shippingFee(distanceKm), row.description(), row.coverImage(),
-                row.avatarUrl(), row.email(), row.phone(), row.openTime(), row.closeTime(),
-                row.latitude(), row.longitude());
+                row.avatarUrl(), email, phone, row.openTime(), row.closeTime(),
+                row.latitude(), row.longitude(), row.isOpen());
     }
 
     private static DishListDto dishListDto(FoodCatalogRepository.DishRow row) {
         return new DishListDto(Long.toString(row.id()), row.name(), row.price(), row.imageUrl(), category(row),
-                row.description(), row.available(), Long.toString(row.restaurantId()));
+                row.description(), row.available(), Long.toString(row.restaurantId()),
+                row.originalPrice(), row.ratingAvg(), row.ratingCount(), row.restaurantName());
     }
 
     private static String category(FoodCatalogRepository.DishRow row) {

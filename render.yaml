@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: foodhub-spring-api
+    runtime: docker
+    region: singapore
+    plan: free
+    rootDir: backend
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        value: dacs3-anchin-go
+      - key: FIREBASE_SERVICE_ACCOUNT_FILE
+        value: /etc/secrets/firebase-service-account.json
+      - key: PAYOS_CLIENT_ID
+        sync: false
+      - key: PAYOS_API_KEY
+        sync: false
+      - key: PAYOS_CHECKSUM_KEY
+        sync: false
+      - key: PAYOS_RETURN_URL
+        sync: false
+      - key: PAYOS_CANCEL_URL
+        sync: false
+      - key: PAYOS_WEB_RETURN_URL
+        sync: false
+      - key: PAYOS_WEB_CANCEL_URL
+        sync: false
+      - key: DELIVERY_FEE
+        value: "15000"

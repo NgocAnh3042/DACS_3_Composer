@@ -1,0 +1,11 @@
+build/
+.gradle/
+.codex-gradle-home/
+.gradle-task/
+.idea/
+*.iml
+*.log
+.env
+.env.*
+*.json
+.git/

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.backend.auth.FirebaseTokenVerifier;
+import com.example.backend.user.UserAccountRepository;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,10 +28,12 @@ class FcmPostCommitTests {
     @Autowired JdbcTemplate jdbc;
     @Autowired org.springframework.context.ApplicationEventPublisher events;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired UserAccountRepository userAccountRepository;
     @MockitoBean FirebaseTokenVerifier verifier;
     @MockitoBean FcmClient fcmClient;
 
     @BeforeEach void seed(){
+        userAccountRepository.evictAll();
         jdbc.update("DELETE FROM user_device_tokens");
         jdbc.update("DELETE FROM users");
         jdbc.update("INSERT INTO users(id,firebase_uid,name,email,role,status) VALUES(1,'uid-fcm','Fcm test','fcm@test.invalid','customer','active')");
@@ -66,6 +69,26 @@ class FcmPostCommitTests {
         });
         awaitCount(0);
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM user_device_tokens WHERE fcm_token='test-registration-token'",Integer.class));
+    }
+
+    @Test void payloadIncludesAndroidHighPriorityAndMatchingChannelId() {
+        var orderPayload = FirebaseHttpV1FcmClient.buildMessagePayload(
+                "tok-1", "Đơn mới", "Có đơn mới", "new_order", "88");
+        @SuppressWarnings("unchecked")
+        var orderAndroid = (java.util.Map<String, Object>) orderPayload.get("android");
+        @SuppressWarnings("unchecked")
+        var orderAndroidNotif = (java.util.Map<String, Object>) orderAndroid.get("notification");
+        assertEquals("HIGH", orderAndroid.get("priority"));
+        assertEquals("3600s", orderAndroid.get("ttl"));
+        assertEquals("foodhub_new_orders_v2", orderAndroidNotif.get("channel_id"));
+
+        var statusPayload = FirebaseHttpV1FcmClient.buildMessagePayload(
+                "tok-1", "Cập nhật", "Đang giao", "order_status", "88");
+        @SuppressWarnings("unchecked")
+        var statusAndroid = (java.util.Map<String, Object>) statusPayload.get("android");
+        @SuppressWarnings("unchecked")
+        var statusAndroidNotif = (java.util.Map<String, Object>) statusAndroid.get("notification");
+        assertEquals("foodhub_alerts_v2", statusAndroidNotif.get("channel_id"));
     }
 
     private void awaitCount(int count){

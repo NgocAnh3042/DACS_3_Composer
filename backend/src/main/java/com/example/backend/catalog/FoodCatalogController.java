@@ -39,8 +39,9 @@ public class FoodCatalogController {
             @RequestParam(required = false) String lng,
             @RequestParam(required = false) String limit,
             @RequestParam(required = false) String offset,
+            @AuthenticationPrincipal FirebasePrincipal principal,
             @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch) {
-        return cachedResponse.cached(ApiEnvelope.of(service.stores(lat, lng, limit, offset)), ifNoneMatch);
+        return cachedResponse.cached(ApiEnvelope.of(service.stores(lat, lng, limit, offset, principal)), ifNoneMatch);
     }
 
     @GetMapping("/stores/{id:\\d+}")
@@ -48,8 +49,9 @@ public class FoodCatalogController {
             @PathVariable String id,
             @RequestParam(required = false) String lat,
             @RequestParam(required = false) String lng,
+            @AuthenticationPrincipal FirebasePrincipal principal,
             @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch) {
-        return cachedResponse.cached(ApiEnvelope.of(service.store(id, lat, lng)), ifNoneMatch);
+        return cachedResponse.cached(ApiEnvelope.of(service.store(id, lat, lng, principal)), ifNoneMatch);
     }
 
     @GetMapping("/dishes")

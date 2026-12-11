@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.example.backend.auth.FirebaseTokenVerifier;
 import com.example.backend.notification.FcmClient;
+import com.example.backend.user.UserAccountRepository;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.util.Map;
@@ -40,12 +41,16 @@ class OrderWorkflowApiTests {
     @Autowired private MockMvc mvc;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private JsonMapper json;
+    @Autowired private UserAccountRepository userAccountRepository;
     @MockitoBean private FirebaseTokenVerifier verifier;
     @MockitoBean private FcmClient fcmClient;
 
     @BeforeEach void seed(){
+        userAccountRepository.evictAll();
         jdbc.update("DELETE FROM notifications"); jdbc.update("DELETE FROM order_vouchers");
-        jdbc.update("DELETE FROM order_status_logs"); jdbc.update("DELETE FROM order_items");
+        jdbc.update("DELETE FROM store_commission_agreements"); jdbc.update("DELETE FROM fee_policy_versions");
+        jdbc.update("DELETE FROM order_status_logs"); jdbc.update("DELETE FROM order_item_options"); jdbc.update("DELETE FROM order_items");
+        jdbc.update("DELETE FROM dish_option_groups"); jdbc.update("DELETE FROM options"); jdbc.update("DELETE FROM option_groups");
         jdbc.update("DELETE FROM payments"); jdbc.update("DELETE FROM deliveries"); jdbc.update("DELETE FROM orders");
         jdbc.update("DELETE FROM drivers"); jdbc.update("DELETE FROM vouchers"); jdbc.update("DELETE FROM dishes");
         jdbc.update("DELETE FROM menu_categories"); jdbc.update("DELETE FROM stores"); jdbc.update("DELETE FROM merchants"); jdbc.update("DELETE FROM users");
@@ -208,7 +213,7 @@ class OrderWorkflowApiTests {
         mvc.perform(patch("/api/orders/"+id).header("Authorization","Bearer "+SELLER).contentType("application/json")
                 .content("{\"status\":\"shipping\"}")).andExpect(status().isConflict());
         mvc.perform(patch("/api/orders/"+id).header("Authorization","Bearer "+OTHER_SELLER).contentType("application/json")
-                .content("{\"status\":\"accepted\"}")).andExpect(status().isForbidden());
+                .content("{\"status\":\"processing\"}")).andExpect(status().isForbidden());
         mvc.perform(patch("/api/orders/"+id).header("Authorization","Bearer "+CUSTOMER).contentType("application/json")
                 .content("{\"status\":\"completed\"}")).andExpect(status().isConflict());
         jdbc.update("UPDATE orders SET status='shipping' WHERE id=?",id);
@@ -233,10 +238,12 @@ class OrderWorkflowApiTests {
     @Test void stateMachineAllowsOnlyTheDocumentedTransitionEdges() throws Exception {
         String[][] edges={
             {"pending_payment","pending","yes"},{"pending_payment","cancelled","yes"},
-            {"pending","accepted","yes"},{"pending","cancelled","yes"},
-            {"accepted","processing","yes"},{"accepted","shipping","yes"},{"accepted","cancelled","yes"},
-            {"processing","shipping","yes"},{"processing","cancelled","yes"},{"shipping","completed","yes"},
-            {"pending_payment","accepted","no"},{"pending","processing","no"},
+            {"pending","processing","yes"},{"pending","cancelled","yes"},
+            {"processing","accepted","yes"},{"processing","cancelled","yes"},
+            {"accepted","shipping","yes"},{"accepted","cancelled","yes"},
+            {"shipping","completed","yes"},{"shipping","cancelled","yes"},
+            {"pending_payment","accepted","no"},{"pending","accepted","no"},
+            {"processing","shipping","no"},{"accepted","processing","no"},
             {"processing","completed","no"},{"shipping","accepted","no"},
             {"completed","cancelled","no"},{"cancelled","pending","no"}
         };
@@ -258,6 +265,238 @@ class OrderWorkflowApiTests {
         JsonNode response=json.readTree(result.getResponse().getContentAsString());
         assertTrue(response.get("id").isString());
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM user_addresses WHERE user_id=1 AND receiver_name='Lan'",Integer.class));
+    }
+
+    @Test void createOrderSupportsOptionalOptionIdsAndRejectsInvalidOptions() throws Exception {
+        jdbc.update("INSERT INTO option_groups(id, store_id, name, min_select, max_select) VALUES (1, 10, 'Topping', 0, 1)");
+        jdbc.update("""
+                INSERT INTO options(id, option_group_id, name, extra_price, is_available, sort_order)
+                VALUES (11, 1, 'Thêm trứng', 5000, TRUE, 1),
+                       (12, 1, 'Thêm chả', 8000, TRUE, 2),
+                       (13, 1, 'Hết hàng', 4000, FALSE, 3)
+                """);
+        jdbc.update("INSERT INTO dish_option_groups(dish_id, option_group_id, sort_order) VALUES (100, 1, 1)");
+
+        long orderId = createOrder(CUSTOMER, """
+                {"restaurantId":10,"note":"Ít hành nhé","appliedPromotionId":50,"items":[{"dishId":100,"quantity":3,"optionIds":[11]}]}
+                """);
+        // (45000 + 5000) * 3 = 150000 subtotal + 15000 fee - 10000 discount = 155000 total
+        assertEquals(50000, jdbc.queryForObject("SELECT unit_price FROM order_items WHERE order_id=?", BigDecimal.class, orderId).intValue());
+        assertEquals(150000, jdbc.queryForObject("SELECT subtotal FROM orders WHERE id=?", BigDecimal.class, orderId).intValue());
+        assertEquals(10000, jdbc.queryForObject("SELECT discount_amount FROM orders WHERE id=?", BigDecimal.class, orderId).intValue());
+        assertEquals(155000, jdbc.queryForObject("SELECT total_amount FROM orders WHERE id=?", BigDecimal.class, orderId).intValue());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM order_item_options", Integer.class));
+        assertEquals("Thêm trứng", jdbc.queryForObject("SELECT option_name FROM order_item_options LIMIT 1", String.class));
+
+        JsonNode detail = json.readTree(mvc.perform(get("/api/orders/" + orderId).header("Authorization", "Bearer " + CUSTOMER))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("data");
+        assertEquals(10000, detail.get("discountAmount").decimalValue().intValue());
+        assertEquals("Ít hành nhé", detail.get("note").stringValue());
+        JsonNode optionsNode = detail.at("/items/0/options");
+        assertEquals(1, optionsNode.size());
+        assertEquals("11", optionsNode.get(0).get("optionId").stringValue());
+        assertEquals("Thêm trứng", optionsNode.get(0).get("name").stringValue());
+        assertEquals(5000, optionsNode.get(0).get("extraPrice").decimalValue().intValue());
+
+        // Option không khả dụng hoặc vượt max_select đều trả 422
+        postOrder(CUSTOMER, "{\"restaurantId\":10,\"items\":[{\"dishId\":100,\"quantity\":1,\"optionIds\":[13]}]}")
+                .andExpect(status().isUnprocessableEntity());
+        postOrder(CUSTOMER, "{\"restaurantId\":10,\"items\":[{\"dishId\":100,\"quantity\":1,\"optionIds\":[11,12]}]}")
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test void quoteOrderUsesSharedPricingWithoutPersistingOrderOrIncrementingVoucher() throws Exception {
+        jdbc.update("INSERT INTO option_groups(id, store_id, name, min_select, max_select) VALUES (1, 10, 'Topping', 0, 1)");
+        jdbc.update("INSERT INTO options(id, option_group_id, name, extra_price, is_available, sort_order) VALUES (11, 1, 'Thêm trứng', 5000, TRUE, 1)");
+        jdbc.update("INSERT INTO dish_option_groups(dish_id, option_group_id, sort_order) VALUES (100, 1, 1)");
+
+        // Chưa đăng nhập -> 401, role khác customer -> 403
+        mvc.perform(post("/api/orders/quote").contentType("application/json")
+                .content("{\"restaurantId\":10,\"items\":[{\"dishId\":100,\"quantity\":1}]}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/orders/quote").header("Authorization", "Bearer " + SELLER)
+                .contentType("application/json")
+                .content("{\"restaurantId\":10,\"items\":[{\"dishId\":100,\"quantity\":1}]}"))
+                .andExpect(status().isForbidden());
+
+        // Tính báo giá ngoài 3km (shippingFee=35000), kèm option (+5000) và voucher giảm % có trần 10000
+        MvcResult quoteBeyond = mvc.perform(post("/api/orders/quote").header("Authorization", "Bearer " + CUSTOMER)
+                .contentType("application/json")
+                .content("""
+                        {"restaurantId":10,"customerLat":10.0,"customerLng":106.04,"appliedPromotionId":50,"items":[{"dishId":100,"quantity":2,"optionIds":[11]}]}
+                        """))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode beyondData = json.readTree(quoteBeyond.getResponse().getContentAsString()).get("data");
+        assertEquals(100000, beyondData.get("subtotal").decimalValue().intValue());
+        assertEquals(35000, beyondData.get("shippingFee").decimalValue().intValue());
+        assertEquals(10000, beyondData.get("discountAmount").decimalValue().intValue());
+        assertEquals(125000, beyondData.get("totalPrice").decimalValue().intValue());
+
+        // Voucher free_shipping miễn đúng phí giao hàng theo tọa độ
+        MvcResult quoteFreeShip = mvc.perform(post("/api/orders/quote").header("Authorization", "Bearer " + CUSTOMER)
+                .contentType("application/json")
+                .content("""
+                        {"restaurantId":10,"customerLat":10.0,"customerLng":106.04,"appliedPromotionId":52,"items":[{"dishId":100,"quantity":1}]}
+                        """))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode freeShipData = json.readTree(quoteFreeShip.getResponse().getContentAsString()).get("data");
+        assertEquals(45000, freeShipData.get("subtotal").decimalValue().intValue());
+        assertEquals(35000, freeShipData.get("shippingFee").decimalValue().intValue());
+        assertEquals(35000, freeShipData.get("discountAmount").decimalValue().intValue());
+        assertEquals(45000, freeShipData.get("totalPrice").decimalValue().intValue());
+
+        // Voucher hết hạn -> 422
+        mvc.perform(post("/api/orders/quote").header("Authorization", "Bearer " + CUSTOMER)
+                .contentType("application/json")
+                .content("{\"restaurantId\":10,\"appliedPromotionId\":53,\"items\":[{\"dishId\":100,\"quantity\":1}]}"))
+                .andExpect(status().isUnprocessableEntity());
+
+        // Khẳng định không tạo bản ghi đơn hàng hay tăng lượt dùng voucher
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM order_vouchers", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT used_count FROM vouchers WHERE id=50", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT used_count FROM vouchers WHERE id=52", Integer.class));
+    }
+
+    @Test void appliesServiceFeePolicySupportsVoucherCodeAndRestoresVoucherAndStockOnCancel() throws Exception {
+        // Phí dịch vụ active từ fee_policy_versions (2000đ) và thỏa thuận riêng cửa hàng chưa xác nhận 2 chiều không được áp dụng
+        jdbc.update("""
+                INSERT INTO fee_policy_versions(policy_code, title, customer_service_fee_vnd, status, effective_from)
+                VALUES ('FH_TEST', 'Phí thử nghiệm', 2000, 'active', CURRENT_TIMESTAMP - INTERVAL '1' DAY)
+                """);
+        jdbc.update("""
+                INSERT INTO store_commission_agreements(store_id, agreement_code, commission_rate_bps, custom_service_fee_vnd, status, effective_from, merchant_confirmed_at, admin_approved_at)
+                VALUES (10, 'AGR_PENDING', 1000, 9999, 'active', CURRENT_TIMESTAMP - INTERVAL '1' DAY, NULL, NULL)
+                """);
+        jdbc.update("UPDATE dishes SET stock_quantity = 5 WHERE id = 100");
+
+        // Đặt vượt tồn kho -> 409
+        postOrder(CUSTOMER, "{\"restaurantId\":10,\"items\":[{\"dishId\":100,\"quantity\":6}]}")
+                .andExpect(status().isConflict());
+
+        // Quote bằng voucherCode viết thường (khớp 'pct' -> giảm 10000) + serviceFee 2000
+        MvcResult quoteRes = mvc.perform(post("/api/orders/quote").header("Authorization", "Bearer " + CUSTOMER)
+                .contentType("application/json")
+                .content("{\"restaurantId\":10,\"voucherCode\":\"pct\",\"items\":[{\"dishId\":100,\"quantity\":2}]}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode qData = json.readTree(quoteRes.getResponse().getContentAsString()).get("data");
+        assertEquals(90000, qData.get("subtotal").decimalValue().intValue());
+        assertEquals(15000, qData.get("shippingFee").decimalValue().intValue());
+        assertEquals(2000, qData.get("serviceFee").decimalValue().intValue());
+        assertEquals(10000, qData.get("discountAmount").decimalValue().intValue());
+        assertEquals(97000, qData.get("totalPrice").decimalValue().intValue());
+
+        // Tạo đơn thật bằng voucherCode=pct, tồn kho giảm còn 3, voucher used_count=1
+        long orderId = createOrder(CUSTOMER, """
+                {"restaurantId":10,"voucherCode":"pct","items":[{"dishId":100,"quantity":2}]}
+                """);
+        assertEquals(3, jdbc.queryForObject("SELECT stock_quantity FROM dishes WHERE id=100", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT used_count FROM vouchers WHERE id=50", Integer.class));
+        assertEquals(2000, jdbc.queryForObject("SELECT service_fee FROM orders WHERE id=?", BigDecimal.class, orderId).intValue());
+        JsonNode orderView = json.readTree(mvc.perform(get("/api/orders/" + orderId).header("Authorization", "Bearer " + CUSTOMER))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("data");
+        assertEquals(2000, orderView.get("serviceFee").decimalValue().intValue());
+        assertEquals(97000, orderView.get("totalPrice").decimalValue().intValue());
+
+        // Khách hủy đơn khi pending -> hoàn voucher 1 lần & hoàn tồn kho về 5
+        mvc.perform(patch("/api/orders/" + orderId).header("Authorization", "Bearer " + CUSTOMER)
+                .contentType("application/json").content("{\"status\":\"cancelled\",\"cancelReason\":\"doi y\"}"))
+                .andExpect(status().isOk());
+        assertEquals("restored", jdbc.queryForObject("SELECT voucher_state FROM order_vouchers WHERE order_id=?", String.class, orderId));
+        assertEquals(0, jdbc.queryForObject("SELECT used_count FROM vouchers WHERE id=50", Integer.class));
+        assertEquals(5, jdbc.queryForObject("SELECT stock_quantity FROM dishes WHERE id=100", Integer.class));
+
+        // Seller chuyển pending -> processing -> accepted; khách không được hủy khi đã sang processing (403)
+        long orderId2 = createOrder(CUSTOMER, "{\"restaurantId\":10,\"items\":[{\"dishId\":100,\"quantity\":1}]}");
+        mvc.perform(patch("/api/orders/" + orderId2).header("Authorization", "Bearer " + SELLER)
+                .contentType("application/json").content("{\"status\":\"processing\"}")).andExpect(status().isOk());
+        mvc.perform(patch("/api/orders/" + orderId2).header("Authorization", "Bearer " + CUSTOMER)
+                .contentType("application/json").content("{\"status\":\"cancelled\"}")).andExpect(status().isForbidden());
+        mvc.perform(patch("/api/orders/" + orderId2).header("Authorization", "Bearer " + SELLER)
+                .contentType("application/json").content("{\"status\":\"accepted\"}")).andExpect(status().isOk());
+    }
+
+    @Test void quoteAndCreateMatchExactlyWithMultipleDishesOptionsServiceFeeAndVoucher() throws Exception {
+        jdbc.update("""
+                INSERT INTO dishes(id,store_id,name,price,is_available,stock_quantity,deleted_at)
+                VALUES (103,10,'Bun Bo',55000,TRUE,10,NULL)
+                """);
+        jdbc.update("UPDATE dishes SET stock_quantity = 8 WHERE id = 100");
+        jdbc.update("""
+                INSERT INTO option_groups(id,store_id,name,min_select,max_select) VALUES
+                (1,10,'Size',1,1),
+                (2,10,'Topping',0,2)
+                """);
+        jdbc.update("""
+                INSERT INTO options(id,option_group_id,name,extra_price,is_available,sort_order) VALUES
+                (11,1,'Large',10000,TRUE,1),
+                (21,2,'Extra Beef',15000,TRUE,1)
+                """);
+        jdbc.update("""
+                INSERT INTO dish_option_groups(dish_id,option_group_id,sort_order) VALUES
+                (100,1,1),(103,2,1)
+                """);
+        jdbc.update("""
+                INSERT INTO fee_policy_versions(policy_code,title,customer_service_fee_vnd,status,effective_from)
+                VALUES ('GLOBAL_1','Global',2000,'active',CURRENT_TIMESTAMP - INTERVAL '1' DAY)
+                """);
+        jdbc.update("""
+                INSERT INTO store_commission_agreements(store_id,agreement_code,commission_rate_bps,custom_service_fee_vnd,status,effective_from,merchant_confirmed_at,admin_approved_at)
+                VALUES (10,'AGR_STORE_10',1000,3500,'active',CURRENT_TIMESTAMP - INTERVAL '1' DAY,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                """);
+
+        // Mon 100 (45000 + option 11=10000) * 2 = 110000; Mon 103 (55000 + option 21=15000) * 1 = 70000 -> subtotal = 180000
+        // Khoang cach 10.0,106.0 -> 10.0,106.04 (~4.4km -> extra 2km = 35000); custom serviceFee = 3500; voucher 50 (50% max 10000) -> discount = 10000
+        // totalPrice = 180000 + 35000 + 3500 - 10000 = 208500
+        String body = """
+                {
+                  "restaurantId": 10,
+                  "customerName": "Lan Nguyen",
+                  "customerPhone": "0901234567",
+                  "customerAddress": "120 Hai Ba Trung",
+                  "customerLat": 10.0,
+                  "customerLng": 106.04,
+                  "paymentMethod": "cash",
+                  "appliedPromotionId": 50,
+                  "items": [
+                    {"dishId": 100, "quantity": 2, "optionIds": [11]},
+                    {"dishId": 103, "quantity": 1, "optionIds": [21]}
+                  ]
+                }
+                """;
+
+        JsonNode quote = json.readTree(mvc.perform(post("/api/orders/quote")
+                        .header("Authorization", "Bearer " + CUSTOMER)
+                        .contentType("application/json")
+                        .content(body))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).get("data");
+
+        assertEquals(180000, quote.get("subtotal").decimalValue().intValue());
+        assertEquals(35000, quote.get("shippingFee").decimalValue().intValue());
+        assertEquals(3500, quote.get("serviceFee").decimalValue().intValue());
+        assertEquals(10000, quote.get("discountAmount").decimalValue().intValue());
+        assertEquals(208500, quote.get("totalPrice").decimalValue().intValue());
+
+        long orderId = createOrder(CUSTOMER, body);
+        JsonNode createdOrder = json.readTree(mvc.perform(get("/api/orders/" + orderId)
+                        .header("Authorization", "Bearer " + CUSTOMER))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).get("data");
+
+        assertEquals(quote.get("subtotal").decimalValue().intValue(), createdOrder.get("totalDishPrice").decimalValue().intValue());
+        assertEquals(quote.get("shippingFee").decimalValue().intValue(), createdOrder.get("shippingFee").decimalValue().intValue());
+        assertEquals(quote.get("serviceFee").decimalValue().intValue(), createdOrder.get("serviceFee").decimalValue().intValue());
+        assertEquals(quote.get("discountAmount").decimalValue().intValue(), createdOrder.get("discountAmount").decimalValue().intValue());
+        assertEquals(quote.get("totalPrice").decimalValue().intValue(), createdOrder.get("totalPrice").decimalValue().intValue());
+        assertEquals(2, createdOrder.get("items").size());
+        assertEquals("Large", createdOrder.get("items").get(0).get("options").get(0).get("name").stringValue());
+        assertEquals("Extra Beef", createdOrder.get("items").get(1).get("options").get(0).get("name").stringValue());
+        assertEquals(6, jdbc.queryForObject("SELECT stock_quantity FROM dishes WHERE id=100", Integer.class));
+        assertEquals(9, jdbc.queryForObject("SELECT stock_quantity FROM dishes WHERE id=103", Integer.class));
     }
 
     private ResultActions postOrder(String token,String body)throws Exception{
