@@ -77,4 +77,19 @@ public class ReviewController {
             @RequestBody(required = false) Map<String, Object> body) {
         return ResponseEntity.ok(service.updateReview(principal, id, body, false));
     }
+
+    @PostMapping("/reviews/{id:\\d+}/reply")
+    public ResponseEntity<Object> replyReview(
+            @AuthenticationPrincipal FirebasePrincipal principal,
+            @PathVariable long id,
+            @RequestBody(required = false) Map<String, Object> body) {
+        Map<String, Object> normalized = new java.util.LinkedHashMap<>();
+        if (body != null) {
+            normalized.putAll(body);
+            if (!normalized.containsKey("sellerReply") && normalized.containsKey("reply")) {
+                normalized.put("sellerReply", normalized.get("reply"));
+            }
+        }
+        return ResponseEntity.ok(service.updateReview(principal, id, normalized, false));
+    }
 }

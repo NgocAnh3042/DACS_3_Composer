@@ -133,6 +133,8 @@ CREATE TABLE IF NOT EXISTS orders (
     discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0, total_amount DECIMAL(12,2) NOT NULL,
     payment_method VARCHAR(20) NOT NULL, payment_status VARCHAR(20) NOT NULL DEFAULT 'pending',
     scheduled_for TIMESTAMP NULL, prep_minutes SMALLINT NULL, estimated_ready_at TIMESTAMP NULL,
+    handover_code VARCHAR(32) NULL, handover_bag_count INT NULL, handover_confirmed_at TIMESTAMP NULL,
+    handover_confirmed_by_user_id BIGINT NULL, handover_checklist_json VARCHAR(2000) NULL,
     placed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, accepted_at TIMESTAMP, ready_at TIMESTAMP,
     picked_up_at TIMESTAMP, delivered_at TIMESTAMP, cancelled_at TIMESTAMP, cancel_reason VARCHAR(500),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

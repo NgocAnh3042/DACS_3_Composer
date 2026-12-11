@@ -6,6 +6,7 @@ import com.example.backend.notification.NotificationDtos.DeviceTokenRequest;
 import com.example.backend.notification.NotificationDtos.Item;
 import com.example.backend.notification.NotificationDtos.OkResponse;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -46,5 +47,10 @@ public class NotificationController {
     @PatchMapping("/notifications/{id:\\d+}") public ResponseEntity<OkResponse> readOne(
             @AuthenticationPrincipal FirebasePrincipal principal,@PathVariable long id){
         service.markRead(principal,id);return ResponseEntity.ok(new OkResponse(true));
+    }
+    @PostMapping("/notifications/test") public ResponseEntity<Map<String,Object>> testPush(
+            @AuthenticationPrincipal FirebasePrincipal principal,
+            @RequestBody(required=false) Map<String,Object> body){
+        return ResponseEntity.ok(service.sendTestNotification(principal,body));
     }
 }
