@@ -21,6 +21,12 @@ public class NotificationService {
         if(!List.of("android","ios","web").contains(platform))throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,"Platform không hợp lệ");
         repository.upsertDeviceToken(userId,request.token().trim(),platform);
     }
+    @Transactional public void unregister(FirebasePrincipal principal,String token){
+        long userId=userId(principal);
+        String clean=token==null?"":token.trim();
+        if(!clean.isEmpty())repository.deleteUserToken(userId,clean);
+        else repository.deleteUserTokens(userId);
+    }
     public List<Item> list(FirebasePrincipal principal){return repository.notifications(userId(principal));}
     @Transactional public void markAllRead(FirebasePrincipal principal){repository.markAllRead(userId(principal));}
     @Transactional public void markRead(FirebasePrincipal principal,long id){repository.markRead(id,userId(principal));}

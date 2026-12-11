@@ -28,5 +28,7 @@ public class NotificationRepository {
                 (rs,n)->new DeviceToken(rs.getLong("user_id"),rs.getString("fcm_token")),userIds.toArray());
     }
     public void deleteToken(String token){jdbc.update("DELETE FROM user_device_tokens WHERE fcm_token=?",token);}
+    public void deleteUserToken(long userId,String token){jdbc.update("DELETE FROM user_device_tokens WHERE user_id=? AND fcm_token=?",userId,token);}
+    public void deleteUserTokens(long userId){jdbc.update("DELETE FROM user_device_tokens WHERE user_id=?",userId);}
     public record DeviceToken(long userId,String value) { }
 }

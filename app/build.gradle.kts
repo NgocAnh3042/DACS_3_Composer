@@ -43,6 +43,14 @@ android {
                 "\"https://chinh.alwaysdata.net/food-delivery-api/api/\""
             )
         }
+        create("render") {
+            dimension = "backend"
+            buildConfigField(
+                "String",
+                "FOODHUB_API_BASE_URL",
+                "\"https://foodhub-spring-api.onrender.com/api/\""
+            )
+        }
         create("local") {
             dimension = "backend"
             buildConfigField("String", "FOODHUB_API_BASE_URL", "\"$localApiBaseUrl\"")
