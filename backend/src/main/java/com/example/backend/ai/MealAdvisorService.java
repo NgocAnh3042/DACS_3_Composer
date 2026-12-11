@@ -37,6 +37,7 @@ public class MealAdvisorService {
     private final AiQualityService qualityService;
     private final AiOrderDraftService draftService;
     private final AiLlmClient llmClient;
+    private final FoodVisionMatcherService visionMatcher;
     private final Map<Long, Deque<Long>> rateWindows = new ConcurrentHashMap<>();
 
     public MealAdvisorService(
@@ -44,12 +45,14 @@ public class MealAdvisorService {
             AiPreferencesService preferencesService,
             AiQualityService qualityService,
             AiOrderDraftService draftService,
-            AiLlmClient llmClient) {
+            AiLlmClient llmClient,
+            FoodVisionMatcherService visionMatcher) {
         this.jdbc = jdbc;
         this.preferencesService = preferencesService;
         this.qualityService = qualityService;
         this.draftService = draftService;
         this.llmClient = llmClient;
+        this.visionMatcher = visionMatcher;
     }
 
     public AdvisorResult advise(FirebasePrincipal principal, Map<String, Object> body) {
@@ -80,11 +83,8 @@ public class MealAdvisorService {
         }
 
         String imageUrl = FinanceHelpers.nullableStr(input.get("imageUrl"));
-        if (imageUrl != null) {
-            if (imageUrl.length() > 500
-                    || (!imageUrl.startsWith("https://") && !imageUrl.startsWith("http://"))) {
-                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_image_url", "imageUrl không hợp lệ.");
-            }
+        if (imageUrl != null && !FoodVisionMatcherService.isAllowedImageUrl(imageUrl)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_image_url", "imageUrl không hợp lệ.");
         }
 
         checkRateLimit(userId);
@@ -132,6 +132,60 @@ public class MealAdvisorService {
             List<Map<String, Object>> candidates = loadCandidateDishes(dishCeiling, prefPrompt);
             List<Map<String, Object>> matched = rankLocalCandidates(candidates, message, dishCeiling);
             retrievalHit = !matched.isEmpty();
+
+            if (imageUrl != null) {
+                branch = "vision";
+                if (!llmClient.isConfigured()) {
+                    source = "fallback";
+                    taskOutcome = "fallback";
+                    fallbackReason = "vision_unconfigured";
+                    List<Map<String, Object>> fbRecs = buildFallbackRecommendations(matched, budgetScope);
+                    String fbMsg = fbRecs.isEmpty()
+                            ? "Tính năng nhận diện ảnh hiện chưa bật khóa AI và thực đơn chưa có món khớp từ khóa của bạn."
+                            : "Tính năng nhận diện ảnh hiện đang tạm bảo trì, mình gợi ý theo ghi chú của bạn từ thực đơn hiện có:";
+                    Map<String, Object> out = buildBaseAdvice(
+                            fbMsg, message, budget, budgetScope, candidates.size() < 5,
+                            fbRecs, source, "recommend", messageId);
+                    return new AdvisorResult(out, elapsedMs(startNs), 0.0);
+                }
+                long visStart = System.nanoTime();
+                try {
+                    providerCalls = 1;
+                    FoodVisionMatcherService.VisionMatchOutcome outcome =
+                            visionMatcher.analyzeAndMatch(imageUrl, message, budget, budgetScope, dishCeiling);
+                    providerMs = elapsedMs(visStart);
+                    if (outcome.llmResult() != null) {
+                        modelUsed = outcome.llmResult().model();
+                        promptTokens = outcome.llmResult().promptTokens();
+                        completionTokens = outcome.llmResult().completionTokens();
+                        totalTokens = outcome.llmResult().totalTokens();
+                    }
+                    source = outcome.source();
+                    retrievalHit = !outcome.recommendations().isEmpty();
+                    Map<String, Object> out = buildBaseAdvice(
+                            outcome.message(), outcome.preferences(), budget, budgetScope,
+                            outcome.catalogLimited(), outcome.recommendations(),
+                            outcome.source(), outcome.kind(), messageId);
+                    out.put("visionAnalysis", outcome.visionAnalysis());
+                    return new AdvisorResult(out, elapsedMs(startNs), providerMs);
+                } catch (ApiException ex) {
+                    providerMs = elapsedMs(visStart);
+                    providerError = true;
+                    fallbackReason = ex.getCode();
+                    if (!matched.isEmpty()) {
+                        List<Map<String, Object>> fbRecs = buildFallbackRecommendations(matched, budgetScope);
+                        source = "fallback";
+                        taskOutcome = "fallback";
+                        Map<String, Object> out = buildBaseAdvice(
+                                "AI nhận diện ảnh đang bận, mình gợi ý nhanh theo ghi chú của bạn:",
+                                message, budget, budgetScope, candidates.size() < 5,
+                                fbRecs, source, "recommend", messageId);
+                        return new AdvisorResult(out, elapsedMs(startNs), providerMs);
+                    }
+                    taskOutcome = "error";
+                    throw ex;
+                }
+            }
 
             if (!llmClient.isConfigured()) {
                 providerError = true;
@@ -652,6 +706,10 @@ public class MealAdvisorService {
         out.put("messageId", messageId);
         out.put("promptVersion", AiQualityService.PROMPT_VERSION);
         return out;
+    }
+
+    void clearRateLimitsForTest() {
+        rateWindows.clear();
     }
 
     private void checkRateLimit(long userId) {

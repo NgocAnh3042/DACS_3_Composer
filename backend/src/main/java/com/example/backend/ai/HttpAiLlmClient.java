@@ -56,6 +56,66 @@ public class HttpAiLlmClient implements AiLlmClient {
         return callGroq(systemInstruction, payload, jsonSchema, maxTokens);
     }
 
+    @Override
+    public LlmResult analyzeImageJson(String systemInstruction, String userText, String imageUrl, int maxTokens) {
+        if (props.getGroqApiKey().isBlank()) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "vision_unconfigured",
+                    "Tính năng nhận diện ảnh món ăn đang chờ cấu hình khóa AI trên máy chủ.");
+        }
+        try {
+            Map<String, Object> reqBody = new LinkedHashMap<>();
+            reqBody.put("model", props.getVisionModel());
+            reqBody.put("temperature", 0.2);
+            reqBody.put("max_completion_tokens", Math.max(500, maxTokens));
+            reqBody.put("response_format", Map.of("type", "json_object"));
+            reqBody.put("messages", List.of(
+                    Map.of("role", "system", "content", systemInstruction),
+                    Map.of("role", "user", "content", List.of(
+                            Map.of("type", "text", "text", userText),
+                            Map.of("type", "image_url", "image_url", Map.of("url", imageUrl))))));
+
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(GROQ_URL))
+                    .timeout(Duration.ofMillis(Math.max(props.getTimeoutMs(), 15000)))
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + props.getGroqApiKey())
+                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(reqBody)))
+                    .build();
+
+            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) {
+                throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "vision_http_" + resp.statusCode(),
+                        "AI nhận diện hình ảnh đang bận, bạn thử gửi lại ảnh sau vài giây nhé.");
+            }
+            JsonNode root = objectMapper.readTree(resp.body());
+            JsonNode usage = root.path("usage");
+            int pt = usage.path("prompt_tokens").asInt(0);
+            int ct = usage.path("completion_tokens").asInt(0);
+            int tt = usage.path("total_tokens").asInt(0);
+            String content = root.path("choices").path(0).path("message").path("content").asString("");
+            if (content.isBlank()) {
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "vision_invalid_json",
+                        "AI chưa đọc trọn vẹn hình ảnh này. Bạn thử chụp rõ món ăn hơn nhé.");
+            }
+            int firstBrace = content.indexOf('{');
+            int lastBrace = content.lastIndexOf('}');
+            String jsonPart = (firstBrace >= 0 && lastBrace > firstBrace)
+                    ? content.substring(firstBrace, lastBrace + 1)
+                    : content;
+            Map<String, Object> parsed = objectMapper.readValue(jsonPart, new TypeReference<>() { });
+            return new LlmResult(parsed, props.getVisionModel(), pt, ct, tt);
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (HttpTimeoutException ex) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "vision_timeout",
+                    "AI nhận diện hình ảnh phản hồi quá lâu, vui lòng thử lại.");
+        } catch (Exception ex) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "vision_invalid_json",
+                    "AI chưa đọc trọn vẹn hình ảnh này. Bạn thử chụp rõ món ăn hơn nhé.");
+        }
+    }
+
     private LlmResult callGroq(String systemInstruction, Map<String, Object> payload, Map<String, Object> jsonSchema, int maxTokens) {
         try {
             Map<String, Object> schemaCopy = new LinkedHashMap<>(jsonSchema);

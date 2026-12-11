@@ -44,6 +44,7 @@ class AiApiTests {
     @Autowired JdbcTemplate jdbc;
     @Autowired JsonMapper json;
     @Autowired UserAccountRepository userRepo;
+    @Autowired MealAdvisorService mealAdvisorService;
     @MockitoBean FirebaseTokenVerifier verifier;
     @MockitoBean AiLlmClient llmClient;
     @MockitoBean FcmClient fcmClient;
@@ -51,6 +52,7 @@ class AiApiTests {
     @BeforeEach
     void seed() {
         userRepo.evictAll();
+        mealAdvisorService.clearRateLimitsForTest();
         for (String tbl : new String[]{
                 "ai_order_idempotency", "ai_order_quotes", "ai_order_drafts", "ai_feedback", "user_ai_preferences",
                 "financial_audit_logs", "platform_financial_entries", "order_financial_snapshots",
@@ -318,7 +320,7 @@ class AiApiTests {
                 .andExpect(jsonPath("$.data.kind").value("order_draft"))
                 .andExpect(jsonPath("$.data.orderDraft.items[0].dishId").value("101"));
 
-        // 5. Khi thiếu key AI -> trả 503 provider_unconfigured
+        // 5. Khi thiếu key AI (không có ảnh) -> trả 503 provider_unconfigured
         when(llmClient.isConfigured()).thenReturn(false);
         mvc.perform(post("/api/ai/meal-advisor")
                         .header("Authorization", "Bearer " + CUST2_TOKEN)
@@ -326,5 +328,90 @@ class AiApiTests {
                         .content("{\"message\": \"Trưa nay ăn gì ngon?\"}"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("provider_unconfigured"));
+    }
+
+    @Test
+    void mealAdvisorVisionMatchNonFoodSsrfAndUnconfiguredFallbackWork() throws Exception {
+        // 1. Chặn URL SSRF
+        mvc.perform(post("/api/ai/meal-advisor")
+                        .header("Authorization", "Bearer " + CUST2_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "message": "Tìm món giống ảnh",
+                                  "imageUrl": "https://localhost/secret.png"
+                                }
+                                """))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("invalid_image_url"));
+
+        // 2. Vision nhận diện món ăn (isFood = true) -> trả visionAnalysis + món tương đồng
+        when(llmClient.analyzeImageJson(anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(new AiLlmClient.LlmResult(
+                        Map.ofEntries(
+                                Map.entry("isFood", true),
+                                Map.entry("confidence", 0.92),
+                                Map.entry("imageQuality", "clear"),
+                                Map.entry("dishName", "Phở bò tái"),
+                                Map.entry("dishFamily", "pho"),
+                                Map.entry("category", "Món nước"),
+                                Map.entry("mainProtein", "bo"),
+                                Map.entry("cookingMethod", "nuoc"),
+                                Map.entry("ingredients", List.of("bánh phở", "thịt bò")),
+                                Map.entry("flavorProfile", List.of("đậm đà", "thanh ngọt")),
+                                Map.entry("searchKeywords", List.of("phở bò", "phở tái")),
+                                Map.entry("visualSummary", "Tô phở bò nóng hổi nhiều hành lá")),
+                        "qwen/qwen3.8-27b", 80, 50, 130));
+
+        mvc.perform(post("/api/ai/meal-advisor")
+                        .header("Authorization", "Bearer " + CUST2_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "message": "Tìm món giống ảnh này",
+                                  "imageUrl": "https://res.cloudinary.com/demo/image/upload/pho.jpg",
+                                  "budget": 100000
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.source").value("vision_ai"))
+                .andExpect(jsonPath("$.data.kind").value("visual_match"))
+                .andExpect(jsonPath("$.data.visionAnalysis.isFood").value(true))
+                .andExpect(jsonPath("$.data.visionAnalysis.dishFamily").value("pho"))
+                .andExpect(jsonPath("$.data.recommendations[0].dish.id").value("101"));
+
+        // 3. Vision nhận diện ảnh không phải đồ ăn (isFood = false)
+        when(llmClient.analyzeImageJson(anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(new AiLlmClient.LlmResult(
+                        Map.of("isFood", false, "confidence", 0.9, "visualSummary", "Ảnh phong cảnh"),
+                        "qwen/qwen3.8-27b", 40, 20, 60));
+
+        mvc.perform(post("/api/ai/meal-advisor")
+                        .header("Authorization", "Bearer " + CUST2_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "message": "Tìm món giống ảnh",
+                                  "imageUrl": "https://res.cloudinary.com/demo/image/upload/tree.jpg"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.kind").value("visual_non_food"))
+                .andExpect(jsonPath("$.data.recommendations").isEmpty());
+
+        // 4. Thiếu key AI nhưng có imageUrl -> fallback về gợi ý theo text
+        when(llmClient.isConfigured()).thenReturn(false);
+        mvc.perform(post("/api/ai/meal-advisor")
+                        .header("Authorization", "Bearer " + CUST2_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "message": "Tìm phở bò giúp mình",
+                                  "imageUrl": "https://res.cloudinary.com/demo/image/upload/pho.jpg"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.source").value("fallback"))
+                .andExpect(jsonPath("$.data.recommendations[0].dish.id").value("101"));
     }
 }

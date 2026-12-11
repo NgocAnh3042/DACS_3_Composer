@@ -10,6 +10,7 @@ public class AiProperties {
     private String provider = "groq";
     private String groqApiKey = "";
     private String groqModel = "openai/gpt-oss-120b";
+    private String visionModel = "qwen/qwen3.8-27b";
     private String geminiApiKey = "";
     private String geminiModel = "gemini-2.5-flash";
     private int timeoutMs = 8000;
@@ -20,6 +21,8 @@ public class AiProperties {
     public void setGroqApiKey(String groqApiKey) { this.groqApiKey = groqApiKey == null ? "" : groqApiKey.trim(); }
     public String getGroqModel() { return groqModel; }
     public void setGroqModel(String groqModel) { this.groqModel = groqModel == null || groqModel.isBlank() ? "openai/gpt-oss-120b" : groqModel.trim(); }
+    public String getVisionModel() { return visionModel; }
+    public void setVisionModel(String visionModel) { this.visionModel = visionModel == null || visionModel.isBlank() ? "qwen/qwen3.8-27b" : visionModel.trim(); }
     public String getGeminiApiKey() { return geminiApiKey; }
     public void setGeminiApiKey(String geminiApiKey) { this.geminiApiKey = geminiApiKey == null ? "" : geminiApiKey.trim(); }
     public String getGeminiModel() { return geminiModel; }

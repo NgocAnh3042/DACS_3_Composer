@@ -14,4 +14,8 @@ public interface AiLlmClient {
     boolean isConfigured();
 
     LlmResult generateJson(String systemInstruction, Map<String, Object> payload, Map<String, Object> jsonSchema, int maxTokens);
+
+    default LlmResult analyzeImageJson(String systemInstruction, String userText, String imageUrl, int maxTokens) {
+        throw new UnsupportedOperationException("Vision analysis is not implemented");
+    }
 }
