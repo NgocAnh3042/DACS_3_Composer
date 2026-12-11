@@ -42,3 +42,10 @@ foodhub:
     web-cancel-url: ${PAYOS_WEB_CANCEL_URL:}
   otp:
     secret: ${OTP_SECRET:}
+  ai:
+    provider: ${AI_PROVIDER:groq}
+    groq-api-key: ${GROQ_API_KEY:}
+    groq-model: ${GROQ_MODEL:openai/gpt-oss-120b}
+    gemini-api-key: ${GEMINI_API_KEY:}
+    gemini-model: ${GEMINI_MODEL:gemini-2.5-flash}
+    timeout-ms: ${AI_TIMEOUT_MS:8000}
