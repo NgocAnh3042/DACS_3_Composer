@@ -132,7 +132,7 @@ public class ReviewRepository {
                         + "JOIN order_items oi ON oi.order_id = o.id AND oi.dish_id = ? "
                         + "LEFT JOIN dish_reviews dr ON dr.order_id = o.id AND dr.dish_id = ? "
                         + "WHERE o.customer_id = ? AND o.status = 'completed' AND dr.id IS NULL "
-                        + "GROUP BY o.id, o.store_id "
+                        + "GROUP BY o.id, o.store_id, o.delivered_at "
                         + "ORDER BY o.delivered_at DESC, o.id DESC LIMIT 1",
                 rs -> rs.next() ? new EligibleDishOrder(rs.getLong("order_id"),
                         rs.getLong("order_item_id"), rs.getLong("store_id")) : null,
